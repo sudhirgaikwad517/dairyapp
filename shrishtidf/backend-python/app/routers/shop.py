@@ -63,6 +63,8 @@ def cart_store(request: Request, body: Body, db: DB):
             return fail(409, "This item is out of stock right now.", "OUT_OF_STOCK")
         if e.code == "PRODUCT_UNAVAILABLE":
             return fail(409, "This item is no longer available.", "PRODUCT_UNAVAILABLE")
+        if e.code == "NOT_IN_CITY":
+            return fail(409, "This item is not available in your city yet.", "NOT_IN_CITY")
         raise
     except Exception:
         logger.exception("add to cart failed")
@@ -137,6 +139,7 @@ CHECKOUT_ERRORS = {
     "WALLET_REQUIRES_LOGIN": (401, "Login required to use wallet"),
     "INSUFFICIENT_WALLET_BALANCE": (422, "Insufficient wallet balance"),
     "RAZORPAY_VERIFICATION_FAILED": (422, "Payment verification failed"),
+    "NOT_IN_CITY": (422, "Some items in your cart are not available in your delivery city. Please remove them and try again."),
 }
 
 
@@ -361,6 +364,8 @@ def payments_order(request: Request, body: Body, db: DB):
         return fail(400, "Cart is empty", "CART_EMPTY")
     if not quote["pincode"]["serviceable"]:
         return fail(422, "Delivery not available", "PINCODE_NOT_SERVICEABLE")
+    if any(item.get("availableInCity") is False for item in quote["cart"]["items"]):
+        return fail(422, CHECKOUT_ERRORS["NOT_IN_CITY"][1], "NOT_IN_CITY")
     if not quote["meetsMinimum"]:
         return fail(422, "Order does not meet minimum value", "BELOW_MINIMUM_ORDER")
 

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .. import models as m
 from ..core.http import js_round
+from .city_pricing import variants_for_city
 
 # Curated tags an admin can pin on a product. Kept here (rather than free
 # text) so the app and website can style each one consistently.
@@ -26,13 +27,19 @@ def _product_options(path=None):
     ]
 
 
-def _visible_products(products: list, sub_category_id: str | None = None) -> list:
-    """Only products a customer is allowed to see, in display order."""
-    rows = [p for p in products if p.is_active and (sub_category_id is None or p.sub_category_id == sub_category_id)]
+def _visible_products(products: list, sub_category_id: str | None = None, city: str | None = None) -> list:
+    """Only products a customer is allowed to see, in display order. A product
+    whose every size is sold in other cities is not shown in this one."""
+    rows = [
+        p for p in products
+        if p.is_active
+        and (sub_category_id is None or p.sub_category_id == sub_category_id)
+        and (city is None or not p.product_variants or _app_variants(p, city))
+    ]
     return sorted(rows, key=lambda p: p.sort_order)
 
 
-def get_products_list(db: Session) -> dict:
+def get_products_list(db: Session, city: str | None = None) -> dict:
     products_path = selectinload(m.product_categories.products)
     rows = db.scalars(
         select(m.product_categories)
@@ -41,11 +48,12 @@ def get_products_list(db: Session) -> dict:
         .options(products_path, *_product_options(products_path))
     ).all()
 
-    categories = [_map_category(c) for c in rows]
+    categories = [_map_category(c, city) for c in rows]
     return {"source": "database", "data": {"categories": categories, "products": _flatten_products(categories)}}
 
 
-def get_category_with_products(db: Session, category_id: str, sub_category_id: str | None = None) -> dict | None:
+def get_category_with_products(db: Session, category_id: str, sub_category_id: str | None = None,
+                               city: str | None = None) -> dict | None:
     """Everything the category screen needs in one round trip: the category
     header, its sub-categories (used as filter chips) and its products."""
     products_path = selectinload(m.product_categories.products)
@@ -58,9 +66,9 @@ def get_category_with_products(db: Session, category_id: str, sub_category_id: s
     if category is None:
         return None
 
-    visible = _visible_products(category.products, sub_category_id)
+    visible = _visible_products(category.products, sub_category_id, city)
     products = [
-        {**map_product_summary(p), "categoryId": category.id, "categoryLabel": category.label} for p in visible
+        {**map_product_summary(p, city), "categoryId": category.id, "categoryLabel": category.label} for p in visible
     ]
 
     # A sub-category with nothing visible in it would be a dead filter chip.
@@ -91,17 +99,17 @@ def get_category_with_products(db: Session, category_id: str, sub_category_id: s
     }
 
 
-def get_product_by_id(db: Session, product_id: str) -> dict | None:
+def get_product_by_id(db: Session, product_id: str, city: str | None = None) -> dict | None:
     product = db.scalar(
         select(m.products)
         .where(m.products.id == product_id)
         .options(selectinload(m.products.product_categories), *_product_options())
     )
-    return _map_product_detail(product) if product else None
+    return _map_product_detail(product, city) if product else None
 
 
-def get_categories(db: Session) -> list[dict]:
-    categories = get_products_list(db)["data"]["categories"]
+def get_categories(db: Session, city: str | None = None) -> list[dict]:
+    categories = get_products_list(db, city)["data"]["categories"]
     return [
         {
             "id": c["id"],
@@ -115,12 +123,12 @@ def get_categories(db: Session) -> list[dict]:
     ]
 
 
-def search_products(db: Session, query_text: str, limit: int = 24) -> list[dict]:
+def search_products(db: Session, query_text: str, limit: int = 24, city: str | None = None) -> list[dict]:
     needle = query_text.strip().lower()
     if needle == "":
         return []
     matches = []
-    for product in get_products_list(db)["data"]["products"]:
+    for product in get_products_list(db, city)["data"]["products"]:
         haystack = " ".join(
             str(v) for v in [product["name"], product["size"], product["badge"], product["categoryLabel"], product["description"]] if v
         ).lower()
@@ -129,8 +137,8 @@ def search_products(db: Session, query_text: str, limit: int = 24) -> list[dict]
     return matches[: max(1, min(limit, 50))]
 
 
-def _map_category(category) -> dict:
-    products = _visible_products(category.products)
+def _map_category(category, city: str | None = None) -> dict:
+    products = _visible_products(category.products, city=city)
     return {
         "id": category.id,
         "label": category.label,
@@ -138,7 +146,7 @@ def _map_category(category) -> dict:
         "imageUrl": category.image_url,
         "subscriptionNote": category.subscription_note,
         "productCount": len(products),
-        "items": [map_product_summary(p) for p in products],
+        "items": [map_product_summary(p, city) for p in products],
     }
 
 
@@ -150,14 +158,14 @@ def _flatten_products(categories: list[dict]) -> list[dict]:
     ]
 
 
-def _app_variants(product) -> list:
-    return [v for v in (product.product_variants or []) if v.app_visibility is not False]
+def _app_variants(product, city: str | None = None) -> list:
+    return [v for v in variants_for_city(product.product_variants, city) if v.app_visibility is not False]
 
 
-def _default_variant(product):
+def _default_variant(product, city: str | None = None):
     """The variant the app should price against: the default one, else the first
     app-visible variant. Variants hidden from the app must not set the price."""
-    variants = _app_variants(product)
+    variants = _app_variants(product, city)
     if not variants:
         return None
     return next((v for v in variants if v.is_default), variants[0])
@@ -191,12 +199,12 @@ def _specifications(value):
     return value or []
 
 
-def map_product_summary(product) -> dict:
+def map_product_summary(product, city: str | None = None) -> dict:
     reviews = [r for r in (product.product_reviews or []) if r.is_published]
     review_count = len(reviews)
     rating_avg = js_round(sum(int(r.rating) for r in reviews) / review_count * 10) / 10 if review_count else 0.0
 
-    variant = _default_variant(product)
+    variant = _default_variant(product, city)
     selling_price = int(variant.buy_once if variant is not None and variant.buy_once is not None else product.buy_once)
     mrp = _list_price(product, variant, selling_price)
     stock_quantity = int(variant.stock_quantity or 0) if variant is not None else int(product.stock_quantity or 0)
@@ -242,13 +250,13 @@ def map_product_summary(product) -> dict:
                 "stockQuantity": v.stock_quantity,
                 "inStock": int(v.stock_quantity or 0) > 0,
             }
-            for v in _app_variants(product)
+            for v in _app_variants(product, city)
         ],
     }
 
 
-def _map_product_detail(product) -> dict:
-    summary = map_product_summary(product)
+def _map_product_detail(product, city: str | None = None) -> dict:
+    summary = map_product_summary(product, city)
     reviews = [r for r in (product.product_reviews or []) if r.is_published]
     cross_sells = []
     for cs in product.product_cross_sells_product_cross_sells_product_idToproducts or []:

@@ -13,6 +13,7 @@ from ..core.dates import parse_date_only
 from ..core.http import js_number, truthy
 from .cutoff import get_earliest_effective_date
 from .subscription_lifecycle import SUBSCRIPTION_FREQUENCIES, count_occurrences, day_wise_input
+from .city_pricing import DEFAULT_CITY, customer_city, priced_variant
 
 
 @dataclass
@@ -70,6 +71,11 @@ def compute_subscription_quote(db: Session, customer_id: str, body: dict) -> Sub
         return QuoteFailure(404, "Product not found")
     if truthy(variant_id) and (variant is None or variant.product_id != product_id):
         return QuoteFailure(422, "Selected packaging does not belong to this product")
+    # Charged at the rate for the customer's delivery city (same size, that city's price).
+    city_variant = priced_variant(product, variant, customer_city(db, customer) or DEFAULT_CITY)
+    if city_variant is None and product.product_variants:
+        return QuoteFailure(422, f"{product.name} is not available in your city yet.", "NOT_IN_CITY")
+    variant = city_variant
 
     is_prepaid = customer.customer_type == "prepaid"
     if not product.allow_subscription or not (product.prepaid_subscribe if is_prepaid else product.postpaid_subscribe):

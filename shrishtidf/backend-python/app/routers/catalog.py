@@ -10,45 +10,52 @@ from ..core.deps import DB, Body
 from ..core.http import fail, fail_nested, guard, js_number, ok, query, truthy
 from ..services import product as product_service
 from ..services.activity_log import log_activity
+from ..services.city_pricing import city_for_session
 from ..services.cutoff import get_earliest_effective_date
 
 router = APIRouter()
 
-PUBLIC_CACHE = {"Cache-Control": "public, s-maxage=60, stale-while-revalidate=300"}
+# Prices depend on the customer's city, so catalog answers must never be shared between customers.
+CITY_CACHE = {"Cache-Control": "private, max-age=60", "Vary": "session-id"}
+
+
+def _pricing_city(request: Request, db) -> str:
+    return city_for_session(db, request.headers.get("session-id"), query(request, "city"))
 
 
 @router.get("/products")
 @guard()
 def products_index(request: Request, db: DB):
-    listing = product_service.get_products_list(db)
+    city = _pricing_city(request, db)
+    listing = product_service.get_products_list(db, city)
     category_id = query(request, "category")
     search = query(request, "q")
 
     products = listing["data"]["products"]
     if isinstance(search, str) and search.strip() != "":
-        products = product_service.search_products(db, search)
+        products = product_service.search_products(db, search, city=city)
     elif category_id:
         products = [p for p in products if p["categoryId"] == category_id]
 
     return ok(
-        {"categories": listing["data"]["categories"], "products": products, "source": listing["source"]},
-        headers=PUBLIC_CACHE,
+        {"categories": listing["data"]["categories"], "products": products, "source": listing["source"], "city": city},
+        headers=CITY_CACHE,
     )
 
 
 @router.get("/products/{id}")
 @guard()
-def products_show(id: str, db: DB):
-    product = product_service.get_product_by_id(db, id)
+def products_show(id: str, request: Request, db: DB):
+    product = product_service.get_product_by_id(db, id, _pricing_city(request, db))
     if product is None:
         return fail(404, "Product not found", "NOT_FOUND")
-    return ok(product, headers=PUBLIC_CACHE)
+    return ok(product, headers=CITY_CACHE)
 
 
 @router.get("/categories")
 @guard()
-def categories_index(db: DB):
-    return ok(product_service.get_categories(db), headers=PUBLIC_CACHE)
+def categories_index(request: Request, db: DB):
+    return ok(product_service.get_categories(db, _pricing_city(request, db)), headers=CITY_CACHE)
 
 
 @router.get("/categories/{id}")
@@ -56,10 +63,10 @@ def categories_index(db: DB):
 def categories_show(id: str, request: Request, db: DB):
     """Category header + sub-category chips + products, for the category screen."""
     sub_category = query(request, "subCategory") or None
-    result = product_service.get_category_with_products(db, id, sub_category)
+    result = product_service.get_category_with_products(db, id, sub_category, _pricing_city(request, db))
     if result is None:
         return fail(404, "Category not found", "NOT_FOUND")
-    return ok(result, headers=PUBLIC_CACHE)
+    return ok(result, headers=CITY_CACHE)
 
 
 @router.get("/site-content")

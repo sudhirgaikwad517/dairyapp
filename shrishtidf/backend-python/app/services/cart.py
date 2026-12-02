@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .. import models as m
 from ..core.http import ServiceError
+from .city_pricing import city_for_session, priced_variant
 
 
 def _cart_query():
@@ -12,6 +13,7 @@ def _cart_query():
         selectinload(m.carts.cart_items)
         .selectinload(m.cart_items.products)
         .selectinload(m.products.product_categories),
+        selectinload(m.carts.cart_items).selectinload(m.cart_items.products).selectinload(m.products.product_variants),
         selectinload(m.carts.cart_items).selectinload(m.cart_items.product_variants),
     )
 
@@ -20,9 +22,13 @@ def empty_cart(session_id: str) -> dict:
     return {"id": "", "sessionId": session_id, "items": [], "itemCount": 0, "totalAmount": 0}
 
 
-def get_cart_by_session(db: Session, session_id: str) -> dict:
+def get_cart_by_session(db: Session, session_id: str, city: str | None = None) -> dict:
+    """The cart priced for `city` (checkout passes the delivery PIN code's city);
+    without one, for the logged-in customer's city."""
     cart = db.scalar(_cart_query().where(m.carts.session_id == session_id).execution_options(populate_existing=True))
-    return _map_cart(cart) if cart else empty_cart(session_id)
+    if cart is None:
+        return empty_cart(session_id)
+    return _map_cart(cart, city_for_session(db, session_id, city))
 
 
 _UNSET = object()
@@ -42,13 +48,20 @@ def add_cart_item(db: Session, session_id: str, product_id: str, purchase_type: 
         raise ServiceError("PRODUCT_UNAVAILABLE")
 
     variants = product.product_variants
+    city = city_for_session(db, session_id)
     if variant_id is not _UNSET and variant_id:
         variant = next((v for v in variants if v.id == variant_id), None)
+        if variant is None:
+            raise ServiceError("VARIANT_NOT_FOUND")
+        # A size picked from another city's list is swapped for the same size here.
+        variant = priced_variant(product, variant, city)
+        if variant is None:
+            raise ServiceError("NOT_IN_CITY")
+        variant_id = variant.id
     else:
-        variant = next((v for v in variants if v.is_default), None) or (variants[0] if variants else None)
-
-    if variant_id is not _UNSET and variant_id and variant is None:
-        raise ServiceError("VARIANT_NOT_FOUND")
+        variant = priced_variant(product, None, city)
+        if variants and variant is None:
+            raise ServiceError("NOT_IN_CITY")
     if variant is not None and (variant.out_of_stock or variant.stock_quantity <= 0):
         raise ServiceError("OUT_OF_STOCK")
     if variant is None and product.stock_quantity <= 0:
@@ -127,8 +140,8 @@ def clear_cart(db: Session, session_id: str) -> dict:
     return get_cart_by_session(db, session_id)
 
 
-def _map_cart(cart: "m.carts") -> dict:
-    items = [_map_cart_item(item) for item in cart.cart_items]
+def _map_cart(cart: "m.carts", city: str | None = None) -> dict:
+    items = [_map_cart_item(item, city) for item in cart.cart_items]
     return {
         "id": cart.id,
         "sessionId": cart.session_id,
@@ -138,9 +151,13 @@ def _map_cart(cart: "m.carts") -> dict:
     }
 
 
-def _map_cart_item(item: "m.cart_items") -> dict:
+def _map_cart_item(item: "m.cart_items", city: str | None = None) -> dict:
     product = item.products
-    variant = item.product_variants
+    # Charged at the delivery city's rate for this size, not the rate it was added at.
+    variant = priced_variant(product, item.product_variants, city)
+    available = variant is not None or not product.product_variants
+    if variant is None:
+        variant = item.product_variants
     source = variant if variant is not None else product
     unit_price = int(source.subscription if item.purchase_type == "SUBSCRIPTION" else source.buy_once)
 
@@ -159,4 +176,6 @@ def _map_cart_item(item: "m.cart_items") -> dict:
         "lineTotal": unit_price * item.quantity,
         "storageType": product.storage_type or "chilled",
         "shelfLifeType": product.shelf_life_type or "short",
+        # False when this product isn't sold in the customer's city (checkout refuses it).
+        "availableInCity": available,
     }

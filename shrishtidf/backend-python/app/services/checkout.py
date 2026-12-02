@@ -77,8 +77,9 @@ def validate_pincode(db: Session, pincode: str) -> dict:
 
 
 def quote(db: Session, session_id: str, pincode: str) -> dict:
-    cart = get_cart_by_session(db, session_id)
     zone = validate_pincode(db, pincode)
+    # Priced for the city being delivered to (the PIN code's zone), else the customer's city.
+    cart = get_cart_by_session(db, session_id, zone["city"])
     settings = checkout_settings(db)
     lines = _build_line_totals(db, cart["items"])
 
@@ -110,14 +111,15 @@ def quote(db: Session, session_id: str, pincode: str) -> dict:
 
 
 def place_order(db: Session, session_id: str, body: dict, customer) -> dict:
-    cart = get_cart_by_session(db, session_id)
-    if not cart["items"]:
-        raise ServiceError("CART_EMPTY")
-
     pincode = re.sub(r"\D+", "", str(body.get("pincode") or ""))
     zone = validate_pincode(db, pincode)
+    cart = get_cart_by_session(db, session_id, zone["city"])
+    if not cart["items"]:
+        raise ServiceError("CART_EMPTY")
     if not zone["serviceable"]:
         raise ServiceError("PINCODE_NOT_SERVICEABLE")
+    if any(item.get("availableInCity") is False for item in cart["items"]):
+        raise ServiceError("NOT_IN_CITY")
 
     lines = _build_line_totals(db, cart["items"])
     subtotal = sum(line["baseAmount"] for line in lines)

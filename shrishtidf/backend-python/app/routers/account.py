@@ -41,6 +41,7 @@ from ..services.subscription_lifecycle import (
     serialize_day_wise_days,
 )
 from ..services.subscription_pricing import QuoteFailure, compute_subscription_quote
+from ..services.city_pricing import DEFAULT_CITY, customer_city, priced_variant
 
 router = APIRouter()
 
@@ -312,6 +313,11 @@ def subscriptions_change_request(id: str, request: Request, body: Body, db: DB):
         variant = db.get(m.product_variants, variant_id)
         if variant is None or variant.product_id != existing.product_id:
             return fail(422, "Selected packaging does not belong to this product")
+        # The new size is billed at the customer's city rate.
+        variant = priced_variant(variant.products, variant, customer_city(db, customer) or DEFAULT_CITY)
+        if variant is None:
+            return fail(422, "This size is not available in your city yet.", "NOT_IN_CITY")
+        variant_id = variant.id
     if "frequency" in body and frequency not in SUBSCRIPTION_FREQUENCIES:
         return fail(422, "Please choose a valid delivery schedule")
     if frequency == "day_wise" and not day_wise_input(body.get("dayWiseDays")):
