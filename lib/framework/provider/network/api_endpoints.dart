@@ -15,7 +15,7 @@ class ApiEndpoints {
       ? _definedBaseUrl
       : kIsWeb
           ? '${Uri.base.origin}/api/v1/'
-          : "https://erp.shrishtidairyfarm.com/api/v1/";
+          : "https://shrishtidairyfarm.com/api/v1/";
 
   static const String sendOtp = "auth/otp/send";
   static const String verifyOtp = "auth/otp/verify";

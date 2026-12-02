@@ -25,7 +25,7 @@ class AppConstants {
   /// The customer-facing brand name shown in the UI (splash/menu footer,
   /// "Verified by…" badges, etc.) — distinct from [appName], which is the
   /// generic package/app title.
-  static const brandName = 'Sonu Ka Doodh';
+  static const brandName = 'Shrishti Dairy Farm';
   static const theta = 'θ';
   static const xAuthToken = 'X-Auth-Token';
   static WidgetRef? globalRef;

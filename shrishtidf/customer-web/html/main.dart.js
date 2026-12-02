@@ -59197,7 +59197,7 @@ break}A.b0S(o,A.ec(new A.aO6(),null,t.z),new A.aO7())
 case 1:return A.o(q,r)}})
 return A.p($async$yk,r)},
 H(a){var s=this,r=null,q=t._O,p=t.p
-return A.e5(r,B.a7,A.e4(!0,A.an(A.b([s.awC(a),A.aN(A.fl(A.an(A.b([s.am6(),B.a2,s.ams(),B.aR,s.xA(A.b([new A.hd(B.No,"Categories",new A.aOa(s)),new A.hd(B.jq,"Products",new A.aOb(s)),new A.hd(B.NF,"My Subscription",new A.aOc(s))],q),"Product & Subscription"),s.xA(A.b([new A.hd(B.jq,"My Orders",new A.aOl(s)),new A.hd(B.rQ,"Upcoming Order",new A.aOm(s)),new A.hd(B.mZ,"Order History",new A.aOn(s))],q),"Orders"),s.xA(A.b([new A.hd(B.jr,"My Cart",new A.aOo(s)),new A.hd(B.dC,"My Wallet",new A.aOp(s)),new A.hd(B.mZ,"Recharge History",new A.aOq(s))],q),"Cart & Wallet"),s.xA(A.b([new A.hd(B.rP,"Billing History",new A.aOr(s)),new A.hd(B.mX,"Invoice History",new A.aOs(s))],q),"Billing & Invoices"),s.xA(A.b([new A.hd(B.rN,"Refer & Earn",new A.aOd(s)),new A.hd(B.rL,"Coupons",new A.aOe(s))],q),"Referral & Coupons"),B.a2,B.Li,B.a2,s.tQ(B.rZ,new A.aOf(s),"Notifications"),s.tQ(B.NW,new A.aOg(s),"Delivery Preferences"),s.tQ(B.rY,new A.aOh(s),"About Us"),s.tQ(B.Np,new A.aOi(s),"Contact Us"),s.tQ(B.Nn,new A.aOj(s),"Complaint"),s.tQ(B.Nv,new A.aOk(s),"Policies"),B.ko,s.alx(),B.ko,A.an(A.b([new A.G("Sonu Ka Doodh",A.w(r,r,r,r,r,r,r,r,"Poppins",r,r,16,r,r,B.ee,r,r,!0,r,r,r,r,r,r,r,r).G(B.In,26),r,r,r,r),B.bd,new A.G("Version 1.0.0",A.w(r,r,r,r,r,r,r,r,"Poppins",r,r,16,r,r,B.M,r,r,!0,r,r,r,r,r,r,r,r).G(B.q,13),r,r,r,r)],p),B.m,B.h,B.i),B.oh],p),B.m,B.h,B.i),r,B.t,r,B.G0,B.W),1)],p),B.m,B.h,B.i),B.X,!0),r,r,r)},
+return A.e5(r,B.a7,A.e4(!0,A.an(A.b([s.awC(a),A.aN(A.fl(A.an(A.b([s.am6(),B.a2,s.ams(),B.aR,s.xA(A.b([new A.hd(B.No,"Categories",new A.aOa(s)),new A.hd(B.jq,"Products",new A.aOb(s)),new A.hd(B.NF,"My Subscription",new A.aOc(s))],q),"Product & Subscription"),s.xA(A.b([new A.hd(B.jq,"My Orders",new A.aOl(s)),new A.hd(B.rQ,"Upcoming Order",new A.aOm(s)),new A.hd(B.mZ,"Order History",new A.aOn(s))],q),"Orders"),s.xA(A.b([new A.hd(B.jr,"My Cart",new A.aOo(s)),new A.hd(B.dC,"My Wallet",new A.aOp(s)),new A.hd(B.mZ,"Recharge History",new A.aOq(s))],q),"Cart & Wallet"),s.xA(A.b([new A.hd(B.rP,"Billing History",new A.aOr(s)),new A.hd(B.mX,"Invoice History",new A.aOs(s))],q),"Billing & Invoices"),s.xA(A.b([new A.hd(B.rN,"Refer & Earn",new A.aOd(s)),new A.hd(B.rL,"Coupons",new A.aOe(s))],q),"Referral & Coupons"),B.a2,B.Li,B.a2,s.tQ(B.rZ,new A.aOf(s),"Notifications"),s.tQ(B.NW,new A.aOg(s),"Delivery Preferences"),s.tQ(B.rY,new A.aOh(s),"About Us"),s.tQ(B.Np,new A.aOi(s),"Contact Us"),s.tQ(B.Nn,new A.aOj(s),"Complaint"),s.tQ(B.Nv,new A.aOk(s),"Policies"),B.ko,s.alx(),B.ko,A.an(A.b([new A.G("Shrishti Dairy Farm",A.w(r,r,r,r,r,r,r,r,"Poppins",r,r,16,r,r,B.ee,r,r,!0,r,r,r,r,r,r,r,r).G(B.In,26),r,r,r,r),B.bd,new A.G("Version 1.0.0",A.w(r,r,r,r,r,r,r,r,"Poppins",r,r,16,r,r,B.M,r,r,!0,r,r,r,r,r,r,r,r).G(B.q,13),r,r,r,r)],p),B.m,B.h,B.i),B.oh],p),B.m,B.h,B.i),r,B.t,r,B.G0,B.W),1)],p),B.m,B.h,B.i),B.X,!0),r,r,r)},
 awC(a){var s=null,r=t.p
 return A.ax(s,s,s,s,A.ap(A.b([A.bP(s,A.ap(A.b([new A.G("Back",A.w(s,s,s,s,s,s,s,s,"Poppins",s,s,16,s,s,B.k,s,s,!0,s,s,s,s,s,s,s,s).G(B.j,15),s,s,s,s),B.i5,B.qw],r),B.m,B.h,B.i,0),B.t,!1,s,s,s,s,s,s,s,s,s,s,s,s,s,s,new A.aO0(a),s,s,s,s,s,s)],r),B.m,B.hG,B.i,0),B.e,s,s,s,B.e9,s,s)},
 am6(){var s,r,q,p=null,o="Poppins",n=this.gbd().dd($.fd(),t.c).w,m=n==null,l=A.ch(m?p:J.R(n,"name")),k=l==null?p:B.c.bm(l)
@@ -59812,7 +59812,7 @@ $S:0}
 A.aQG.prototype={
 $2(a5,a6){var s,r,q,p,o,n,m,l,k,j,i,h,g=this,f=null,e="Poppins",d="No data found",c="Not assigned yet",b=A.cW(f,f,B.x,f,f,new A.d1(B.ai,f,f,A.a9(2),f,f,f,B.aB),f,4,f,f,f,f,44),a=t.p,a0=A.ap(A.b([A.bP(f,B.JU,B.t,!1,f,f,f,f,f,f,f,f,f,f,f,f,f,f,new A.aQC(a5),f,f,f,f,f,f),B.ac,new A.G("My Profile",A.w(f,f,f,f,f,f,f,f,e,f,f,16,f,f,B.k,f,f,!0,f,f,f,f,f,f,f,f).G(B.j,20),f,f,f,f)],a),B.m,B.h,B.i,0),a1=g.a,a2=g.b,a3=A.a9(16),a4=A.ax(B.F,f,f,A.a9(28),new A.G(a1.avx(a2),A.w(f,f,f,f,f,f,f,f,e,f,f,16,f,f,B.k,f,f,!0,f,f,f,f,f,f,f,f).G(B.e,18),f,f,f,f),B.j,f,56,f,f,f,56)
 a2=A.b([new A.G(a2,A.w(f,f,f,f,f,f,f,f,e,f,f,16,f,f,B.k,f,f,!0,f,f,f,f,f,f,f,f).G(B.j,17),f,f,f,f)],a)
-if(g.c)B.b.L(a2,A.b([B.bj,A.ap(A.b([B.JQ,B.Zn,new A.G("Verified by Sonu Ka Doodh",A.w(f,f,f,f,f,f,f,f,e,f,f,16,f,f,B.o,f,f,!0,f,f,f,f,f,f,f,f).G(B.q,12),f,f,f,f)],a),B.m,B.h,B.i,0)],a))
+if(g.c)B.b.L(a2,A.b([B.bj,A.ap(A.b([B.JQ,B.Zn,new A.G("Verified by Shrishti Dairy Farm",A.w(f,f,f,f,f,f,f,f,e,f,f,16,f,f,B.o,f,f,!0,f,f,f,f,f,f,f,f).G(B.q,12),f,f,f,f)],a),B.m,B.h,B.i,0)],a))
 a2=A.ax(f,f,f,a3,A.ap(A.b([a4,B.cP,A.aN(A.an(a2,B.v,B.h,B.i),1)],a),B.m,B.h,B.i,0),B.e,f,f,f,B.R,f,f)
 a3=a1.amt()
 a4=A.w(f,f,f,f,f,f,f,f,e,f,f,16,f,f,B.k,f,f,!0,f,f,f,f,f,f,f,f).G(B.j,15)
@@ -59944,7 +59944,7 @@ $S:0}
 A.aRi.prototype={
 $0(){var s,r=null,q=this.b
 q=q==null?r:q.a
-s=q!=null&&q.length!==0?"Join me on Sonu Ka Doodh! Use my referral code "+q+" to get started with farm-fresh dairy delivered to your door.":"Join me on Sonu Ka Doodh for farm-fresh dairy delivered to your door!"
+s=q!=null&&q.length!==0?"Join me on Shrishti Dairy Farm! Use my referral code "+q+" to get started with farm-fresh dairy delivered to your door.":"Join me on Shrishti Dairy Farm for farm-fresh dairy delivered to your door!"
 $.bel().tC(0,s,r,r)
 return r},
 $S:0}
