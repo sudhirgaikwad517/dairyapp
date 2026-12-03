@@ -16,16 +16,32 @@ type ProductsSectionProps = {
   layout?: "home-scroll" | "grid";
 };
 
+const ALL_ID = "all";
+
 export function ProductsSection({
-  productCategories,
+  productCategories: categories,
   initialCategory,
   searchQuery,
   showHeading = true,
   id = "products",
   layout = "grid",
 }: ProductsSectionProps) {
+  // With several categories an "All" tab comes first, so a visitor sees every
+  // product at once instead of only the first category's.
+  const productCategories = useMemo<ProductCategory[]>(() => {
+    if (categories.length < 2) return categories;
+    const all: ProductCategory = {
+      id: ALL_ID,
+      label: "All",
+      tile: categories[0]!.tile,
+      subscriptionNote: categories[0]!.subscriptionNote,
+      items: categories.flatMap((c) => c.items),
+    };
+    return [all, ...categories];
+  }, [categories]);
+
   const [activeCategory, setActiveCategory] = useState(
-    initialCategory ?? productCategories[0]?.id ?? "a2",
+    initialCategory ?? productCategories[0]?.id ?? ALL_ID,
   );
 
   useEffect(() => {
@@ -41,7 +57,7 @@ export function ProductsSection({
     const needle = searchQuery?.trim().toLowerCase();
     if (!needle) return null;
 
-    return productCategories
+    return categories
       .flatMap((category) => category.items)
       .filter((product) => {
         const haystack = [
@@ -55,14 +71,14 @@ export function ProductsSection({
 
         return haystack.includes(needle);
       });
-  }, [productCategories, searchQuery]);
+  }, [categories, searchQuery]);
 
   const gridProducts = searchResults ?? activeProducts.items;
   const isSearchMode = Boolean(searchResults);
 
   // A picked category goes to its own page; "all" still lands on /products.
   const productsLink =
-    activeCategory && activeCategory !== productCategories[0]?.id
+    activeCategory && activeCategory !== ALL_ID && activeCategory !== productCategories[0]?.id
       ? `/category/${encodeURIComponent(activeCategory)}`
       : "/products";
 

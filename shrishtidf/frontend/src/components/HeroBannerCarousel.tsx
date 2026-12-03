@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { apiUrl, fetchOptions } from "@/lib/api/client";
+
 const banner1 = "/assets/banner-1.jpg";
 const banner2 = "/assets/banner-2.jpg";
 const banner3 = "/assets/banner-3.jpg";
@@ -7,7 +9,10 @@ const banner4 = "/assets/banner-4.jpg";
 
 const SLIDE_INTERVAL_MS = 3000;
 
-const slides = [
+type Slide = { src: string; alt: string; badge?: string; badgeSub?: string };
+
+/** Shown until (or unless) the admin has uploaded banners. */
+const FALLBACK_SLIDES: Slide[] = [
   {
     src: banner1,
     alt: "Fresh glass bottles of A2 milk on a blue background",
@@ -32,16 +37,47 @@ const slides = [
     badge: "0%",
     badgeSub: "PRESERVATIVES",
   },
-] as const;
+];
+
+/** The banners set in the admin panel (same list the app shows). */
+async function fetchBannerSlides(): Promise<Slide[]> {
+  try {
+    const res = await fetch(apiUrl("/api/v1/banners"), fetchOptions);
+    if (!res.ok) return [];
+    const json = await res.json();
+    const urls: unknown = json?.data?.topBanners;
+    if (!Array.isArray(urls)) return [];
+    return urls
+      .filter((u): u is string => typeof u === "string" && u.length > 0)
+      .map((src, i) => ({ src, alt: `Shrishti Dairy Farm banner ${i + 1}` }));
+  } catch {
+    return [];
+  }
+}
 
 export function HeroBannerCarousel() {
+  const [slides, setSlides] = useState<Slide[]>(FALLBACK_SLIDES);
+  const [fromAdmin, setFromAdmin] = useState(false);
   const [active, setActive] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    fetchBannerSlides().then((list) => {
+      if (!alive || list.length === 0) return;
+      setSlides(list);
+      setFromAdmin(true);
+      setActive(0);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const paused = useRef(false);
   const touchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const goTo = useCallback((index: number) => {
     setActive((index + slides.length) % slides.length);
-  }, []);
+  }, [slides.length]);
 
   useEffect(() => {
     const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -54,7 +90,7 @@ export function HeroBannerCarousel() {
     }, SLIDE_INTERVAL_MS);
 
     return () => window.clearInterval(id);
-  }, []);
+  }, [slides.length]);
 
   const pause = () => {
     paused.current = true;
@@ -70,7 +106,7 @@ export function HeroBannerCarousel() {
     touchTimeout.current = setTimeout(resume, SLIDE_INTERVAL_MS * 2);
   };
 
-  const slide = slides[active];
+  const slide = slides[active] ?? slides[0]!;
 
   return (
     <div
@@ -82,7 +118,11 @@ export function HeroBannerCarousel() {
       aria-label="Promotional banners"
     >
       <div className="hero-banner-image-wrap relative overflow-hidden rounded-2xl sm:rounded-3xl shadow-xl shadow-primary/10">
-        <div className="relative w-full aspect-[4/3] sm:aspect-[16/11] lg:aspect-[4/3] bg-primary/10">
+        <div
+          className={`relative w-full bg-primary/10 ${
+            fromAdmin ? "aspect-[2/1]" : "aspect-[4/3] sm:aspect-[16/11] lg:aspect-[4/3]"
+          }`}
+        >
           {slides.map((item, i) => (
             <img
               key={item.src}
@@ -92,13 +132,14 @@ export function HeroBannerCarousel() {
               height={1067}
               loading={i === 0 ? "eager" : "lazy"}
               fetchPriority={i === 0 ? "high" : "auto"}
-              className={`hero-banner-slide absolute inset-0 h-full w-full object-cover ${
+              className={`hero-banner-slide absolute inset-0 h-full w-full ${fromAdmin ? "object-contain" : "object-cover"} ${
                 i === active ? "hero-banner-slide-active" : ""
               }`}
             />
           ))}
         </div>
 
+        {slide.badge && (
         <div
           key={active}
           className="absolute top-4 right-4 sm:top-6 sm:right-6 lg:top-8 lg:right-8 h-20 w-20 sm:h-24 sm:w-24 lg:h-28 lg:w-28 rounded-full bg-primary text-primary-foreground grid place-items-center text-center shadow-xl animate-float hero-banner-badge"
@@ -108,6 +149,7 @@ export function HeroBannerCarousel() {
             <div className="text-[9px] sm:text-[10px] font-semibold leading-tight whitespace-pre-line">{slide.badgeSub}</div>
           </div>
         </div>
+        )}
       </div>
 
       <div className="mt-4 flex items-center justify-center gap-2" role="tablist" aria-label="Choose banner slide">

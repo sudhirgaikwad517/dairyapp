@@ -18,7 +18,7 @@ class CatalogData {
     ProductModel(
       id: 'milk-1',
       name: 'A2 Gir Cow Milk',
-      brand: 'Proshakti',
+      brand: 'Shrishti Dairy Farm',
       volume: '1 litre',
       price: 84,
       mrp: 99,
@@ -60,7 +60,7 @@ class CatalogData {
     ProductModel(
       id: 'ghee-1',
       name: 'A2 Bilona Cow Ghee',
-      brand: 'Proshakti',
+      brand: 'Shrishti Dairy Farm',
       volume: '500 ml',
       price: 995,
       mrp: 1150,
@@ -89,7 +89,7 @@ class CatalogData {
     ProductModel(
       id: 'paneer-1',
       name: 'Malai Paneer',
-      brand: 'Proshakti',
+      brand: 'Shrishti Dairy Farm',
       volume: '200 g',
       price: 110,
       mrp: 125,
@@ -130,7 +130,7 @@ class CatalogData {
     ProductModel(
       id: 'curd-2',
       name: 'Greek Yogurt',
-      brand: 'Proshakti',
+      brand: 'Shrishti Dairy Farm',
       volume: '200 g',
       price: 80,
       mrp: 95,
@@ -158,7 +158,7 @@ class CatalogData {
     ProductModel(
       id: 'butter-2',
       name: 'White Butter',
-      brand: 'Proshakti',
+      brand: 'Shrishti Dairy Farm',
       volume: '200 g',
       price: 145,
       mrp: 165,
@@ -185,7 +185,7 @@ class CatalogData {
     ProductModel(
       id: 'bev-2',
       name: 'Rose Lassi',
-      brand: 'Proshakti',
+      brand: 'Shrishti Dairy Farm',
       volume: '250 ml',
       price: 48,
       mrp: 55,

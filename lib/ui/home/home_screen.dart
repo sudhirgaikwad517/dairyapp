@@ -73,48 +73,38 @@ class _HomeScreenConsumerState extends ConsumerState<HomeScreen> {
                     const SizedBox(height: 24),
 
                     /// Best Sellers
-                    _buildSectionHeader(
+                    ..._productSection(
+                      catalogState,
                       title: "Best Sellers",
-                      navTitle: "View All",
                       filter: (p) => p.isPopular,
                     ),
-                    const SizedBox(height: 16),
-                    _buildHorizontalProductList(
-                      catalogState.products.where((p) => p.isPopular).toList(),
-                      catalogState.isLoading,
-                    ),
-
-                    const SizedBox(height: 24),
 
                     /// Second Banner (Video)
-                    _buildDarkBanner(ref.watch(bannerNotifierProvider)),
-
-                    const SizedBox(height: 24),
+                    if (ref.watch(bannerNotifierProvider).secondBannerVideo.isNotEmpty) ...[
+                      _buildDarkBanner(ref.watch(bannerNotifierProvider)),
+                      const SizedBox(height: 24),
+                    ],
 
                     /// New Arrivals
-                    _buildSectionHeader(
+                    ..._productSection(
+                      catalogState,
                       title: "New Arrivals",
-                      navTitle: "View All",
                       filter: (p) => p.isNewArrival,
                     ),
-                    const SizedBox(height: 16),
-                    _buildHorizontalProductList(
-                      catalogState.products.where((p) => p.isNewArrival).toList(),
-                      catalogState.isLoading,
-                    ),
-
-                    const SizedBox(height: 24),
 
                     /// Seasonal Products
-                    _buildSectionHeader(
+                    ..._productSection(
+                      catalogState,
                       title: "Seasonal Products",
-                      navTitle: "View All",
                       filter: (p) => p.isSeasonal,
                     ),
-                    const SizedBox(height: 16),
-                    _buildHorizontalProductList(
-                      catalogState.products.where((p) => p.isSeasonal).toList(),
-                      catalogState.isLoading,
+
+                    /// Every product, so nothing is unreachable from home
+                    /// even when no badge puts it in a section above.
+                    ..._productSection(
+                      catalogState,
+                      title: "All Products",
+                      filter: (p) => true,
                     ),
 
                     const SizedBox(height: 32),
@@ -305,6 +295,23 @@ class _HomeScreenConsumerState extends ConsumerState<HomeScreen> {
         }).toList(),
       ),
     );
+  }
+
+  /// A titled product row, or nothing at all when it has no products
+  /// (an empty "Seasonal Products" header looks broken).
+  List<Widget> _productSection(
+    CatalogState catalogState, {
+    required String title,
+    required bool Function(ProductModel product) filter,
+  }) {
+    final products = catalogState.products.where(filter).toList();
+    if (!catalogState.isLoading && products.isEmpty) return const [];
+    return [
+      _buildSectionHeader(title: title, navTitle: "View All", filter: filter),
+      const SizedBox(height: 16),
+      _buildHorizontalProductList(products, catalogState.isLoading),
+      const SizedBox(height: 24),
+    ];
   }
 
   Widget _buildDarkBanner(BannerState bannerState) {

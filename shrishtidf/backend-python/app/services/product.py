@@ -1,3 +1,4 @@
+import os
 import json
 import re
 
@@ -11,6 +12,8 @@ from .city_pricing import variants_for_city
 # Curated tags an admin can pin on a product. Kept here (rather than free
 # text) so the app and website can style each one consistently.
 PRODUCT_BADGES = ["Must Try", "New", "Popular", "Best Value", "Combo", "Seasonal"]
+# Shown on product cards; the app falls back to its own default when absent.
+BRAND = os.getenv("BRAND_NAME", "Shrishti Dairy Farm")
 
 
 def _product_options(path=None):
@@ -213,6 +216,7 @@ def map_product_summary(product, city: str | None = None) -> dict:
     return {
         "id": product.id,
         "name": product.name,
+        "brand": BRAND,
         "size": (variant.size_label if variant else None) or product.size,
         "buyOnce": selling_price,
         # 0 means "no MRP to show" — the client must not draw a strike-through.

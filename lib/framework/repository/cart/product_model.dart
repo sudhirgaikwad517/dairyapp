@@ -1,3 +1,5 @@
+import 'package:dairy_app/ui/utils/app_constants/app_constants.dart';
+
 class ProductModel {
   final String id;
   final String name;
@@ -107,7 +109,7 @@ class ProductModel {
     return ProductModel(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
-      brand: json['brand']?.toString() ?? 'Proshakti',
+      brand: json['brand']?.toString() ?? AppConstants.brandName,
       volume: json['size']?.toString() ?? '',
       price: (json['buyOnce'] ?? 0).toDouble(),
       mrp: (json['mrp'] ?? 0).toDouble(),
