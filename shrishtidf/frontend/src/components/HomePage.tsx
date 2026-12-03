@@ -21,6 +21,7 @@ import { ProductsSection } from "@/components/ProductsSection";
 import { TrendingReelsSection } from "@/components/TrendingReelsSection";
 import { SiteShell } from "@/components/layout/SiteShell";
 import { useSiteContent } from "@/hooks/use-site-content";
+import { useSubscriptionPrices } from "@/hooks/use-subscription-prices";
 import type { ProductCategory } from "@/lib/types";
 
 const bottle = "/assets/bottle.jpg";
@@ -40,6 +41,7 @@ type HomePageProps = {
 
 export function HomePage({ productCategories }: HomePageProps) {
   const { content } = useSiteContent();
+  const { prices: subscriptionPrices } = useSubscriptionPrices();
   const [freeSampleOpen, setFreeSampleOpen] = useState(false);
 
   return (
@@ -233,23 +235,29 @@ export function HomePage({ productCategories }: HomePageProps) {
       <section id="subscription" className="pb-16">
         <div className="mx-auto max-w-7xl px-4 grid lg:grid-cols-2 gap-6">
           <div className="rounded-2xl bg-primary text-primary-foreground overflow-hidden">
-            <div className="grid sm:grid-cols-[1fr_minmax(0,11rem)] lg:grid-cols-[1fr_minmax(0,13rem)] gap-6 sm:gap-8 p-6 sm:p-8 items-center">
+            <div className="grid sm:grid-cols-[1fr_9rem] xl:grid-cols-[1fr_11rem] gap-6 p-6 sm:p-8 items-center">
               <div className="min-w-0 order-2 sm:order-1">
-                <h3 className="font-display text-2xl font-bold mb-2">Subscribe</h3>
-                <p className="text-sm opacity-90 mb-4">Subscribe to our emails — be the first to know about new collections and exclusive offers.</p>
-                <ul className="space-y-2 text-sm">
-                  {[
-                    "A2 Gir Cow Milk — from ₹46",
-                    "Farm Fresh Buffalo Milk — from ₹46",
-                    "High protein Milk — ₹80",
-                    "High Protein Coffee — ₹85",
-                  ].map((x) => (
-                    <li key={x} className="flex items-start gap-2">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-                      <span>{x}</span>
-                    </li>
-                  ))}
-                </ul>
+                <h3 className="font-display text-2xl font-bold mb-2">Subscribe &amp; Save</h3>
+                <p className="text-sm opacity-90 mb-5">
+                  Fresh milk at your door every morning before 7 am. Pause, skip or cancel any time.
+                </p>
+                {subscriptionPrices.length > 0 && (
+                  <ul className="divide-y divide-primary-foreground/20 rounded-xl bg-primary-foreground/10 text-sm">
+                    {subscriptionPrices.map((x) => (
+                      <li key={x.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                        <span className="flex items-center gap-2 min-w-0">
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          <span className="truncate">{x.name}</span>
+                        </span>
+                        <span className="shrink-0 text-right tabular-nums">
+                          <span className="text-xs opacity-80">from </span>
+                          <span className="font-bold">₹{x.from}</span>
+                          {x.size && <span className="text-xs opacity-80"> / {x.size}</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <Link
                   to="/subscription"
                   className="mt-6 inline-flex rounded-full bg-card text-primary px-6 py-2.5 text-sm font-semibold hover:bg-card/90"
@@ -264,7 +272,7 @@ export function HomePage({ productCategories }: HomePageProps) {
                   width={768}
                   height={768}
                   loading="lazy"
-                  className="h-36 sm:h-44 lg:h-52 w-auto max-w-full object-contain rounded-xl"
+                  className="h-32 sm:h-40 xl:h-48 w-auto max-w-full object-contain rounded-xl"
                 />
               </div>
             </div>
