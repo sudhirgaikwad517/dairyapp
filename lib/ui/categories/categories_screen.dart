@@ -108,7 +108,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           isDense: true,
-          hintText: 'Search milk, paneer, ghee…',
+          hintText: 'Search milk, ghee…',
           hintStyle: TextStyles.regular.copyWith(fontSize: 14, color: AppColors.clrGrey757575),
           prefixIcon: const Icon(Icons.search_rounded, color: AppColors.clr6156F1),
           suffixIcon: _searchQuery.isEmpty
