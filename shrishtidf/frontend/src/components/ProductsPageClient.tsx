@@ -16,7 +16,7 @@ export function ProductsPageClient({ productCategories, initialCategory, searchQ
         compact
         eyebrow="Shop"
         title="Our Products"
-        subtitle="Fresh A2, Buffalo & High Protein milk — buy once or save with a 30-day subscription."
+        subtitle="Fresh A2 milk, Buffalo milk & A2 Ghee — buy once or save with a 30-day subscription."
       />
       <ProductsSection
         productCategories={productCategories}

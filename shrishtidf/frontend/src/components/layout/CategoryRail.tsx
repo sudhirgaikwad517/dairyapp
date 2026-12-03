@@ -17,24 +17,9 @@ const categories = [
     href: "/products?category=buffalo",
   },
   {
-    t: "High Protein",
-    image: `/assets/category-rail/high-protein.jpg?v=${ICON_VERSION}`,
-    href: "/products?category=high-protein",
-  },
-  {
-    t: "Trial Packs",
-    image: `/assets/category-rail/trial-packs.jpg?v=${ICON_VERSION}`,
-    href: "/trial-packs",
-  },
-  {
-    t: "Combos",
-    image: `/assets/category-rail/combos.jpg?v=${ICON_VERSION}`,
-    href: "/combo-savers",
-  },
-  {
-    t: "Coffee Milk",
-    image: `/assets/category-rail/coffee-milk.jpg?v=${ICON_VERSION}`,
-    href: "/products/hp-coffee",
+    t: "A2 Ghee",
+    image: "/uploads/catalog/a2-ghee-1.jpg",
+    href: "/products?category=ghee",
   },
   {
     t: "Order Now",

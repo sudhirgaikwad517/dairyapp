@@ -137,8 +137,8 @@ export const DEFAULT_PRODUCT_CATEGORIES: ProductCategory[] = [
 
 export const promoMessages = [
   "100% Natural Products — Farm to Home",
-  "A2 Gir Cow Milk, Buffalo Milk, Curd, Paneer & Ghee",
-  "Subscribe & save on every milk variety",
+  "Order before 9 pm, delivered before 7 am",
+  "Pure A2 Gir Cow Milk, Buffalo Milk & A2 Ghee",
 ];
 
 export const SESSION_COOKIE = "sdf_session";

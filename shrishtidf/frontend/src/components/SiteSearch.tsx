@@ -12,7 +12,7 @@ type SiteSearchProps = {
 export function SiteSearch({
   className = "",
   inputClassName = "",
-  placeholder = "Search for A2 milk, ghee, paneer…",
+  placeholder = "Search for A2 milk, buffalo milk, ghee…",
   onSearch,
 }: SiteSearchProps) {
   const navigate = useNavigate();

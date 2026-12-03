@@ -5,7 +5,6 @@ import { AccountPage } from "@/pages/AccountPage";
 import { BlogPage } from "@/pages/BlogPage";
 import { BlogPostPage } from "@/pages/BlogPostPage";
 import { CategoryPage } from "@/pages/CategoryPage";
-import { ComboSaversPage } from "@/pages/ComboSaversPage";
 import { ContactPage } from "@/pages/ContactPage";
 import { FaqsPage } from "@/pages/FaqsPage";
 import { HelpPage } from "@/pages/HelpPage";
@@ -19,12 +18,14 @@ import { ShippingPolicyPage } from "@/pages/ShippingPolicyPage";
 import { SubscriptionPage } from "@/pages/SubscriptionPage";
 import { TermsPage } from "@/pages/TermsPage";
 import { TrackOrderPage } from "@/pages/TrackOrderPage";
-import { TrialPacksPage } from "@/pages/TrialPacksPage";
 import { OpenCustomerApp } from "@/components/OpenCustomerApp";
+import { ScrollToTop } from "@/components/ScrollToTop";
 import { isPhone } from "@/lib/mobile-app";
 
 export default function App() {
   return (
+    <>
+    <ScrollToTop />
     <Routes>
       <Route path="/" element={<HomePageRoute />} />
       <Route path="/products" element={<ProductsPage />} />
@@ -32,8 +33,9 @@ export default function App() {
       <Route path="/category/:id" element={<CategoryPage />} />
       <Route path="/about" element={<AboutPage />} />
       <Route path="/subscription" element={<SubscriptionPage />} />
-      <Route path="/trial-packs" element={<TrialPacksPage />} />
-      <Route path="/combo-savers" element={<ComboSaversPage />} />
+      {/* No trial packs or combos on sale yet: old links land on the shop. */}
+      <Route path="/trial-packs" element={<Navigate to="/products" replace />} />
+      <Route path="/combo-savers" element={<Navigate to="/products" replace />} />
       <Route path="/faqs" element={<FaqsPage />} />
       <Route path="/contact" element={<ContactPage />} />
       <Route path="/blog" element={<BlogPage />} />
@@ -49,5 +51,6 @@ export default function App() {
       <Route path="/shipping-policy" element={<ShippingPolicyPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

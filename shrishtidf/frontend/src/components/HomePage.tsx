@@ -29,7 +29,7 @@ const farmStory = "/assets/farm-story.jpg";
 
 const features = [
   { icon: Sparkles, title: "Pure & Natural", desc: "Milk that is unadulterated, pure and safe to consume." },
-  { icon: Beef, title: "High Protein", desc: "High protein milk and coffee for your active lifestyle." },
+  { icon: Beef, title: "Rich & Creamy", desc: "Farm fresh buffalo milk and traditional A2 vedic ghee." },
   { icon: ShieldCheck, title: "Certified A2", desc: "Farm fresh certified A2 Gir cow milk you can trust." },
   { icon: Truck, title: "Farm to Home", desc: "100% natural products delivered from our farm to you." },
   { icon: Leaf, title: "No Adulteration", desc: "Pure, natural milk with no harmful additives." },
@@ -75,7 +75,7 @@ export function HomePage({ productCategories }: HomePageProps) {
                 Pure <span className="text-primary">You.</span>
               </h1>
               <p className="mt-4 sm:mt-6 text-sm sm:text-base text-muted-foreground max-w-md mx-auto lg:mx-0">
-                100% Natural Products Farm to Home — certified A2 Gir cow milk, buffalo milk, curd, paneer and ghee.
+                100% Natural Products Farm to Home — certified A2 Gir cow milk, buffalo milk and A2 vedic ghee.
               </p>
               <div className="mt-6 sm:mt-8 flex flex-wrap gap-3 justify-center lg:justify-start">
                 <Link
@@ -94,7 +94,7 @@ export function HomePage({ productCategories }: HomePageProps) {
               <div className="mt-8 sm:mt-10 grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 max-w-xl mx-auto lg:mx-0">
                 {[
                   { icon: Milk, t: "100% A2", s: "Gir Cow Milk" },
-                  { icon: Beef, t: "High Protein", s: "& Nutrition" },
+                  { icon: Beef, t: "Buffalo Milk", s: "Rich & Creamy" },
                   { icon: Truck, t: "Farm Fresh", s: "Everyday" },
                   { icon: Leaf, t: "No Harmful", s: "Additives" },
                 ].map((f, i) => (
@@ -317,7 +317,7 @@ export function HomePage({ productCategories }: HomePageProps) {
           </form>
           <div className="flex gap-5 text-xs">
             {[
-              { icon: Truck, t: "Free Delivery", s: "On all subscriptions" },
+              { icon: Truck, t: "Before 7 am", s: "Daily doorstep delivery" },
               { icon: ShieldCheck, t: "Best Quality", s: "100% Quality Assured" },
               { icon: CheckCircle2, t: "Secure Payment", s: "100% Secure Payments" },
             ].map((x, i) => (

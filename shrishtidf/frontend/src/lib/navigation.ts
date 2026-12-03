@@ -25,9 +25,7 @@ export const FOOTER_QUICK_LINKS = [
 export const FOOTER_PRODUCT_LINKS = [
   { href: "/products?category=a2", label: "A2 Gir Cow Milk" },
   { href: "/products?category=buffalo", label: "Farm Fresh Buffalo Milk" },
-  { href: "/products?category=high-protein", label: "High protein Milk" },
-  { href: "/products?category=high-protein", label: "High Protein Coffee" },
-  { href: "/products?category=a2", label: "A2 Curd & Ghee" },
+  { href: "/products?category=ghee", label: "A2 Vedic Ghee" },
 ] as const;
 
 export const LEGAL_LINKS = [

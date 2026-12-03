@@ -75,8 +75,8 @@ def site_content():
     return ok({
         "heroBadge": "Farm Fresh Certified A2 Milk",
         "freeSampleButtonLabel": "Request Free Sample",
-        "whatsappNumber": "+919876543210",
-        "promoMessages": ["Free Delivery on all orders", "Subscribe & Save 10%"],
+        "whatsappNumber": "+917721881777",
+        "promoMessages": ["Order before 9 pm, delivered before 7 am", "Pure A2 Gir Cow Milk, Buffalo Milk & A2 Ghee"],
     })
 
 
