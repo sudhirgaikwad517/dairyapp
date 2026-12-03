@@ -116,6 +116,24 @@ class AuthRepository {
     }
   }
 
+  /// Deletes the account these login details belong to.
+  Future<Map<String, dynamic>> deleteAccount(String phone, String password) async {
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.deleteAccount,
+        data: {'phoneOrEmail': phone, 'password': password},
+      );
+      return response.data;
+    } catch (e) {
+      if (e is DioException) {
+        final data = e.response?.data;
+        if (data is Map<String, dynamic>) return data;
+        return {'success': false, 'message': 'Network Error'};
+      }
+      return {'success': false, 'message': e.toString()};
+    }
+  }
+
   Future<void> logout() async {
     try {
       await _dio.post(ApiEndpoints.logout);

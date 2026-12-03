@@ -33,6 +33,7 @@ export const LEGAL_LINKS = [
   { href: "/terms", label: "Terms & Conditions" },
   { href: "/refund-policy", label: "Refund & Cancellation" },
   { href: "/shipping-policy", label: "Shipping & Delivery" },
+  { href: "/delete-account", label: "Delete Account" },
 ] as const;
 
 export const PROMO_UTILITY_LINKS = [

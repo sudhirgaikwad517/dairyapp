@@ -114,6 +114,27 @@ def sign_up(request: Request, body: Body, db: DB):
         return fail(500, "Unable to sign up", "AUTH_ERROR")
 
 
+@router.post("/delete-account", dependencies=[Depends(otp_verify_limiter)])
+def delete_account(body: Body, db: DB):
+    """Deletes the account whose mobile number (or email) and password are given.
+    Used by the app's Delete Account button and the website's /delete-account page."""
+    phone_or_email, password = body.get("phoneOrEmail"), body.get("password")
+    if not phone_or_email or not isinstance(phone_or_email, str) or not password or not isinstance(password, str):
+        return fail(422, "Enter your mobile number and password.")
+    try:
+        auth_service.delete_account(db, phone_or_email, password)
+    except ServiceError as e:
+        if e.code in ("INVALID_CREDENTIALS", "PASSWORD_NOT_SET"):
+            return fail(401, "Mobile number or password is wrong.", "INVALID_CREDENTIALS")
+        logger.exception("delete account failed")
+        return fail(500, "Unable to delete the account. Please contact us.", "AUTH_ERROR")
+    except Exception:
+        db.rollback()
+        logger.exception("delete account failed")
+        return fail(500, "Unable to delete the account. Please contact us.", "AUTH_ERROR")
+    return ok({"deleted": True})
+
+
 @router.get("/me")
 @guard()
 def me(request: Request, db: DB):

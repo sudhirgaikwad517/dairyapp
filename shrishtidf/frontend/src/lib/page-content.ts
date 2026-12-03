@@ -151,19 +151,33 @@ export const HELP_TOPICS = [
 ];
 
 export const PRIVACY_POLICY = `
-Shrishti Dairy Farm ("we", "us") respects your privacy. This policy explains how we collect and use your information when you use our website or place an order.
+Shrishti Dairy Farm ("we", "us") runs the website shrishtidairyfarm.com and the Shrishti Dairy Farm app for Android (package com.shrishtidairyfarm.customer). This policy explains what information we collect when you use them, why, and the choices you have.
 
-**Information we collect:** Name, phone number, delivery address, order history, and payment references processed securely via Razorpay. We do not store full card details on our servers.
+**Information we collect:** Your name and mobile number when you create an account, and the password you set (stored only in encrypted, hashed form). Your delivery addresses and PIN code, plus optional details you add to your profile such as email, alternate number or date of birth. Your orders, subscriptions, deliveries, wallet balance and transactions, complaints and feedback.
 
-**How we use it:** To fulfil orders, manage subscriptions, send delivery updates, improve our service, and comply with legal obligations.
+**Payments:** Online payments are handled by Razorpay. Your card, UPI or bank details go directly to Razorpay and are never stored by us; we keep only the payment reference and amount.
 
-**Sharing:** We share data only with delivery partners and payment processors as needed to complete your order. We do not sell your personal data.
+**What we do not collect:** The app does not access your location, contacts, camera, photos, microphone or files, and it shows no advertising. We do not use your data for advertising or sell it to anyone.
 
-**Cookies:** We use session cookies to maintain your cart. You can disable cookies in your browser, but cart features may not work.
+**How we use it:** To deliver your orders and subscriptions, charge the right price for your city, send delivery and billing updates, handle complaints, prevent fraud, and keep the billing records the law requires.
 
-**Your rights:** You may request access, correction, or deletion of your data by contacting us.
+**Sharing:** Your name, address and phone number are shared only with the delivery staff who bring your order. Payment details are shared with Razorpay to complete payments. We may disclose information when required by law.
 
-**Contact:** Use the phone numbers or address on our Contact page for privacy-related requests.
+**Security:** Data travels over encrypted (HTTPS) connections and is stored on secured servers. Passwords are hashed and can't be read by anyone, including us.
+
+**Cookies:** The website uses a session identifier to keep your cart and login. It is not used for tracking or ads.
+
+**How long we keep it:** We keep your account data while your account is active. When you delete your account, your personal details are erased as described below.
+
+**Deleting your account:** You can delete your account at any time from the app (Menu > Delete Account) or on our website at shrishtidairyfarm.com/delete-account. Your name, mobile number, email, password, saved addresses and profile details are erased right away, your active subscriptions are cancelled, and you are logged out on all devices. Past orders, invoices and payment records are kept without your name or contact details, because Indian tax law requires billing records to be kept. Please ask us for a refund of any wallet balance before deleting your account.
+
+**Your rights:** You can view and correct your details in the app's Profile page, and contact us to get a copy of your data or ask any question about it.
+
+**Children:** Our services are meant for adults (18+) who order for their household.
+
+**Changes:** If we change this policy, the new version will be posted on this page with the updated date.
+
+**Contact:** Shrishti Dairy Farm, Akurdi, Pune, Maharashtra 411035. Phone / WhatsApp: +91 7721881777. Email: orders@shrishtidairyfarm.com.
 `.trim();
 
 export const TERMS_CONDITIONS = `

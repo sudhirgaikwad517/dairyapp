@@ -51,22 +51,12 @@ class _MenuScreenConsumerState extends ConsumerState<MenuScreen> {
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
-  void _notAvailableYet(String label) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$label is coming soon'),
-        duration: const Duration(seconds: 1),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
   Future<void> _logout() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Log out?'),
-        content: const Text('You will need to verify your number again to log back in.'),
+        content: const Text('You will need your mobile number and password to log back in.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Stay')),
           TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Log out')),
@@ -77,6 +67,90 @@ class _MenuScreenConsumerState extends ConsumerState<MenuScreen> {
     if (confirmed != true) return;
     await ref.read(authNotifierProvider.notifier).logout();
     if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+  }
+
+  Future<void> _deleteAccount() async {
+    final passwordController = TextEditingController();
+    String? error;
+    var busy = false;
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Delete account?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Your name, mobile number, addresses and profile will be erased and your '
+                  'subscriptions cancelled. This cannot be undone.\n\n'
+                  'Any wallet balance will be lost, so call us for a refund first.',
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: passwordController,
+                  obscureText: true,
+                  enabled: !busy,
+                  decoration: InputDecoration(
+                    labelText: 'Enter your password',
+                    errorText: error,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (passwordController.text.isEmpty) {
+                        setDialogState(() => error = 'Enter your password');
+                        return;
+                      }
+                      setDialogState(() {
+                        busy = true;
+                        error = null;
+                      });
+                      final message = await ref
+                          .read(authNotifierProvider.notifier)
+                          .deleteAccount(passwordController.text);
+                      if (!dialogContext.mounted) return;
+                      if (message == null) {
+                        Navigator.pop(dialogContext, true);
+                      } else {
+                        setDialogState(() {
+                          busy = false;
+                          error = message;
+                        });
+                      }
+                    },
+              child: Text(busy ? 'Deleting…' : 'Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    passwordController.dispose();
+
+    if (deleted != true || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Your account has been deleted'), behavior: SnackBarBehavior.floating),
+    );
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -488,7 +562,7 @@ class _MenuScreenConsumerState extends ConsumerState<MenuScreen> {
         children: [
           Expanded(
             child: GestureDetector(
-              onTap: () => _notAvailableYet('Delete Account'),
+              onTap: _deleteAccount,
               child: CommonContainer(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 borderRadius: BorderRadius.circular(10),

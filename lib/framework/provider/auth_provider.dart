@@ -279,6 +279,23 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  /// Deletes the logged-in customer's account (checked with their password)
+  /// and clears the session. Returns null on success, else the error to show.
+  Future<String?> deleteAccount(String password) async {
+    final phone = state.customer?['phone']?.toString() ?? '';
+    if (phone.isEmpty) return 'Please log in again and retry.';
+    final response = await ref.read(authRepositoryProvider).deleteAccount(phone, password);
+    if (response['success'] != true) {
+      final error = response['error'];
+      return response['message']?.toString() ??
+          (error is Map ? error['message']?.toString() : null) ??
+          'Could not delete the account.';
+    }
+    await _hive.clearSession();
+    state = AuthState(status: SessionStatus.loggedOut);
+    return null;
+  }
+
   Future<void> logout() async {
     final repository = ref.read(authRepositoryProvider);
     await repository.logout();

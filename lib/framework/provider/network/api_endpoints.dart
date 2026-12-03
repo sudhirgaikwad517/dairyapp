@@ -24,6 +24,7 @@ class ApiEndpoints {
   static const String me = "auth/me";
   static const String updateProfile = "auth/profile";
   static const String logout = "auth/logout";
+  static const String deleteAccount = "auth/delete-account";
 
   static const String getProducts = "products";
   static const String getCategories = "categories";

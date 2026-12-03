@@ -6,6 +6,7 @@ import { BlogPage } from "@/pages/BlogPage";
 import { BlogPostPage } from "@/pages/BlogPostPage";
 import { CategoryPage } from "@/pages/CategoryPage";
 import { ContactPage } from "@/pages/ContactPage";
+import { DeleteAccountPage } from "@/pages/DeleteAccountPage";
 import { FaqsPage } from "@/pages/FaqsPage";
 import { HelpPage } from "@/pages/HelpPage";
 import { HomePageRoute } from "@/pages/HomePageRoute";
@@ -46,6 +47,7 @@ export default function App() {
       <Route path="/app" element={<OpenCustomerApp />} />
       <Route path="/help" element={<HelpPage />} />
       <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+      <Route path="/delete-account" element={<DeleteAccountPage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/refund-policy" element={<RefundPolicyPage />} />
       <Route path="/shipping-policy" element={<ShippingPolicyPage />} />

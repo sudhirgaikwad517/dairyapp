@@ -265,6 +265,13 @@ def login_with_password(db: Session, phone_or_email: str, password: str, session
     phone_or_email = phone_or_email.strip()
     # A phone typed or autofilled as "+91 98765 43210" is still a phone; match its last
     # 10 digits so a number saved with or without the 91 prefix both log in.
+    customer = _check_login(db, phone_or_email, password)
+    return _sign_in(db, customer, session_id, is_new_user=not customer.name)
+
+
+def _check_login(db: Session, phone_or_email: str, password: str) -> "m.customers":
+    """The customer these login details belong to; ServiceError if they don't match."""
+    phone_or_email = phone_or_email.strip()
     is_phone = "@" not in phone_or_email and len(normalize_phone(phone_or_email)) >= 10
     if is_phone:
         last10 = normalize_phone(phone_or_email)[-10:]
@@ -281,8 +288,40 @@ def login_with_password(db: Session, phone_or_email: str, password: str, session
         raise ServiceError("PASSWORD_NOT_SET")
     if not check_password(password, customer.password):
         raise ServiceError("INVALID_CREDENTIALS")
+    return customer
 
-    return _sign_in(db, customer, session_id, is_new_user=not customer.name)
+
+def delete_account(db: Session, phone_or_email: str, password: str) -> None:
+    """Deletes a customer's account at their request (Play Store account deletion).
+
+    The login details must match. Their personal details, saved addresses and
+    login sessions are erased, running subscriptions are cancelled, and the
+    number is freed so it can sign up again. Past orders, invoices and wallet
+    transactions stay, without the name or contact details, because the law
+    requires billing records to be kept.
+    """
+    customer = _check_login(db, phone_or_email, password)
+    cid, now, today = customer.id, m.utcnow(), m.utcnow().date()
+
+    for sub in db.scalars(select(m.subscriptions).where(
+        m.subscriptions.customer_id == cid, m.subscriptions.status.notin_(["cancelled", "inactive"]),
+    )):
+        sub.status, sub.cancelled_at, sub.updated_at = "cancelled", today, now
+        sub.cancel_note = "Customer deleted their account"
+
+    db.execute(delete(m.customer_addresses).where(m.customer_addresses.customer_id == cid))
+    db.execute(delete(m.customer_sessions).where(m.customer_sessions.customer_id == cid))
+
+    customer.phone = f"deleted-{cid}"
+    customer.name = "Deleted account"
+    for field in ("email", "password", "address", "flat_no", "society_name", "street_name", "landmark",
+                  "area", "alternate_phone", "date_of_birth", "latitude", "longitude", "gst_number", "notes"):
+        setattr(customer, field, None)
+    customer.is_active, customer.updated_at = False, now
+    db.commit()
+    log_activity(db, type="customer", subtype="account_deleted", title="Account deleted",
+                 message="The customer deleted their account; personal details erased.",
+                 customer_id=str(cid), actor="customer")
 
 
 def sign_up_with_password(db: Session, name: str, phone: str, password: str, session_id: str) -> dict:
