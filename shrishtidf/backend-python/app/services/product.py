@@ -251,6 +251,8 @@ def map_product_summary(product, city: str | None = None) -> dict:
                 "subscription": int(v.subscription),
                 "weightGrams": v.weight_grams,
                 "isDefault": v.is_default,
+                # Pouches handed over per unit, e.g. 1 L = 2 x 500 ml packets.
+                "packets": int(v.packets or 1),
                 "stockQuantity": v.stock_quantity,
                 "inStock": int(v.stock_quantity or 0) > 0,
             }

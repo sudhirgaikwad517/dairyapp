@@ -35,6 +35,8 @@ class AddToCartSheet extends ConsumerStatefulWidget {
 }
 
 class _AddToCartSheetState extends ConsumerState<AddToCartSheet> {
+  /// The product priced at the size picked in the sheet.
+  late ProductModel _product = widget.product;
   int _quantity = 1;
   String? _deliverySlotId;
   List<DeliverySlotModel> _slots = const [];
@@ -64,7 +66,7 @@ class _AddToCartSheetState extends ConsumerState<AddToCartSheet> {
 
   Future<void> _buyOnce() async {
     setState(() => _addingToCart = true);
-    final error = await ref.read(cartProvider).addToCart(widget.product, quantity: _quantity);
+    final error = await ref.read(cartProvider).addToCart(_product, quantity: _quantity);
     if (!mounted) return;
 
     Navigator.pop(context);
@@ -72,7 +74,7 @@ class _AddToCartSheetState extends ConsumerState<AddToCartSheet> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(error ?? '${widget.product.name} added to cart'),
+          content: Text(error ?? '${_product.name} (${_product.volume}) added to cart'),
           backgroundColor: error == null ? AppColors.clr34C759 : AppColors.clrRedD32F2F,
           duration: Duration(seconds: error == null ? 1 : 3),
         ),
@@ -85,7 +87,7 @@ class _AddToCartSheetState extends ConsumerState<AddToCartSheet> {
       context,
       MaterialPageRoute(
         builder: (_) => SubscribeScreen(
-          product: widget.product,
+          product: _product,
           initialQuantity: _quantity,
           initialDeliverySlotId: _deliverySlotId,
         ),
@@ -95,7 +97,7 @@ class _AddToCartSheetState extends ConsumerState<AddToCartSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final product = widget.product;
+    final product = _product;
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -125,10 +127,13 @@ class _AddToCartSheetState extends ConsumerState<AddToCartSheet> {
                 ],
               ),
               const SizedBox(height: 4),
-              CommonText(
-                data: product.volume,
-                style: TextStyles.regular.copyWith(fontSize: 13, color: AppColors.clrGrey757575),
-              ),
+              if (widget.product.variants.length > 1)
+                _buildSizePicker()
+              else
+                CommonText(
+                  data: product.volume,
+                  style: TextStyles.regular.copyWith(fontSize: 13, color: AppColors.clrGrey757575),
+                ),
               const SizedBox(height: 16),
               _buildPriceCards(product),
               const SizedBox(height: 16),
@@ -140,6 +145,81 @@ class _AddToCartSheetState extends ConsumerState<AddToCartSheet> {
           ),
         ),
       ),
+    );
+  }
+
+  /// One chip per size ("500 ml", "1 L"); picking one re-prices the sheet.
+  Widget _buildSizePicker() {
+    final variants = widget.product.variants;
+    final selected = _product.selectedVariant;
+    String? packetNote;
+    if (selected != null && selected.packets > 1) {
+      final single = variants.where((v) => v.packets == 1).toList();
+      packetNote = single.isNotEmpty
+          ? 'Delivered as ${selected.packets} x ${single.first.sizeLabel} packets'
+          : 'Delivered as ${selected.packets} packets';
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        CommonText(
+          data: 'Choose size',
+          style: TextStyles.bold.copyWith(fontSize: 14, color: AppColors.clr101828),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final v in variants)
+              GestureDetector(
+                onTap: v.inStock && v.id != _product.variantId
+                    ? () => setState(() => _product = widget.product.forVariant(v))
+                    : null,
+                child: CommonContainer(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  borderRadius: BorderRadius.circular(12),
+                  color: v.id == _product.variantId ? AppColors.clr101828 : AppColors.clrWhiteFFFFFF,
+                  border: Border.all(
+                    color: v.id == _product.variantId ? AppColors.clr101828 : AppColors.grayEAECF0,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CommonText(
+                        data: v.sizeLabel,
+                        style: TextStyles.bold.copyWith(
+                          fontSize: 14,
+                          color: v.id == _product.variantId
+                              ? AppColors.clrWhiteFFFFFF
+                              : (v.inStock ? AppColors.clr101828 : AppColors.clrGrey757575),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      CommonText(
+                        data: v.inStock ? '${AppConstants.currency}${v.price.toStringAsFixed(0)}' : 'Sold out',
+                        style: TextStyles.medium.copyWith(
+                          fontSize: 12,
+                          color: v.id == _product.variantId
+                              ? AppColors.clrWhiteFFFFFF.withValues(alpha: 0.85)
+                              : AppColors.clrGrey757575,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+        if (packetNote != null) ...[
+          const SizedBox(height: 8),
+          CommonText(
+            data: packetNote,
+            style: TextStyles.regular.copyWith(fontSize: 12, color: AppColors.clrGrey757575),
+          ),
+        ],
+      ],
     );
   }
 

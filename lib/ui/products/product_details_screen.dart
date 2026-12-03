@@ -1,3 +1,4 @@
+import 'package:dairy_app/ui/cart/add_to_cart_sheet.dart';
 import 'package:dairy_app/framework/controller/cart/cart_controller.dart';
 import 'package:dairy_app/framework/repository/cart/product_model.dart';
 import 'package:dairy_app/ui/subscription/subscribe_screen.dart';
@@ -101,6 +102,10 @@ class ProductDetailsScreen extends ConsumerWidget {
                 child: FilledButton.icon(
                   onPressed: product.inStock
                       ? () async {
+                          if (product.variants.length > 1) {
+                            await showAddToCartSheet(context, product);
+                            return;
+                          }
                           final error = await ref.read(cartProvider).addToCart(product);
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context)

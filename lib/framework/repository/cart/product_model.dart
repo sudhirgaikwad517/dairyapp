@@ -1,5 +1,44 @@
 import 'package:dairy_app/ui/utils/app_constants/app_constants.dart';
 
+/// One size a product is sold in (e.g. "500 ml", "1 L"), with its own prices.
+class ProductVariantOption {
+  final String id;
+  final String sizeLabel;
+  final double price;
+  final double mrp;
+  final double subscriptionPrice;
+  final bool isDefault;
+  final bool inStock;
+
+  /// Packets delivered per unit: 1 L of milk goes out as 2 x 500 ml pouches.
+  final int packets;
+
+  const ProductVariantOption({
+    required this.id,
+    required this.sizeLabel,
+    required this.price,
+    this.mrp = 0,
+    required this.subscriptionPrice,
+    this.isDefault = false,
+    this.inStock = true,
+    this.packets = 1,
+  });
+
+  factory ProductVariantOption.fromJson(Map<String, dynamic> json) {
+    final price = (json['buyOnce'] as num?)?.toDouble() ?? 0;
+    return ProductVariantOption(
+      id: json['id']?.toString() ?? '',
+      sizeLabel: json['sizeLabel']?.toString() ?? '',
+      price: price,
+      mrp: (json['mrp'] as num?)?.toDouble() ?? 0,
+      subscriptionPrice: (json['subscription'] as num?)?.toDouble() ?? price,
+      isDefault: json['isDefault'] == true,
+      inStock: json['inStock'] as bool? ?? true,
+      packets: (json['packets'] as num?)?.toInt() ?? 1,
+    );
+  }
+}
+
 class ProductModel {
   final String id;
   final String name;
@@ -34,6 +73,46 @@ class ProductModel {
 
   int quantity;
 
+  /// Sizes this product is sold in, and the one this model is priced at.
+  final List<ProductVariantOption> variants;
+  final String? variantId;
+
+  ProductVariantOption? get selectedVariant {
+    for (final v in variants) {
+      if (v.id == variantId) return v;
+    }
+    return null;
+  }
+
+  /// This product priced at another size — what the size picker switches to.
+  ProductModel forVariant(ProductVariantOption v) {
+    return ProductModel(
+      id: id,
+      name: name,
+      brand: brand,
+      volume: v.sizeLabel,
+      price: v.price,
+      mrp: v.mrp,
+      image: image,
+      category: category,
+      categoryId: categoryId,
+      subCategoryId: subCategoryId,
+      description: description,
+      rating: rating,
+      badge: badge,
+      foodType: foodType,
+      inStock: v.inStock,
+      isPopular: isPopular,
+      isNewArrival: isNewArrival,
+      isSeasonal: isSeasonal,
+      allowSubscription: allowSubscription,
+      subscriptionPrice: v.subscriptionPrice,
+      quantity: quantity,
+      variants: variants,
+      variantId: v.id,
+    );
+  }
+
   ProductModel({
     required this.id,
     required this.name,
@@ -56,6 +135,8 @@ class ProductModel {
     this.allowSubscription = false,
     double? subscriptionPrice,
     this.quantity = 0,
+    this.variants = const [],
+    this.variantId,
   }) : subscriptionPrice = subscriptionPrice ?? price;
 
   bool get hasMrp => mrp > price;
@@ -99,10 +180,27 @@ class ProductModel {
       allowSubscription: allowSubscription,
       subscriptionPrice: subscriptionPrice,
       quantity: quantity ?? this.quantity,
+      variants: variants,
+      variantId: variantId,
     );
   }
 
   factory ProductModel.fromJson(Map<String, dynamic> json) {
+    final variants = (json['variants'] as List? ?? const [])
+        .whereType<Map>()
+        .map((v) => ProductVariantOption.fromJson(Map<String, dynamic>.from(v)))
+        .where((v) => v.id.isNotEmpty)
+        .toList();
+    // The server prices the product at its default size; keep that size's id
+    // so the cart and subscriptions are charged for the size shown.
+    ProductVariantOption? defaultVariant;
+    for (final v in variants) {
+      if (v.isDefault) {
+        defaultVariant = v;
+        break;
+      }
+    }
+    defaultVariant ??= variants.isNotEmpty ? variants.first : null;
     final badge = json['badge']?.toString() ?? '';
     final upperBadge = badge.toUpperCase();
 
@@ -133,6 +231,8 @@ class ProductModel {
       isSeasonal: upperBadge == 'SEASONAL',
       allowSubscription: json['allowSubscription'] as bool? ?? false,
       subscriptionPrice: (json['subscription'] as num?)?.toDouble(),
+      variants: variants,
+      variantId: defaultVariant?.id,
     );
   }
 }

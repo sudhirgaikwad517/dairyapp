@@ -52,7 +52,11 @@ class CartController extends ChangeNotifier {
   /// Returns null on success, or the reason the item couldn't be added
   /// (out of stock, no longer available, network) so the screen can show it.
   Future<String?> addToCart(ProductModel product, {int quantity = 1}) async {
-    final result = await _repository.addItem(productId: product.id, quantity: quantity);
+    final result = await _repository.addItem(
+      productId: product.id,
+      variantId: product.variantId,
+      quantity: quantity,
+    );
     final fallback = 'Unable to add ${product.name} to cart';
     _apply(result.cart, fallbackError: result.message ?? fallback);
     return result.isSuccess ? null : (result.message ?? fallback);

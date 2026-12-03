@@ -160,6 +160,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
 
     final result = await ref.read(subscriptionProvider).quote(
           productId: widget.product.id,
+          variantId: widget.product.variantId,
           frequency: _frequency,
           dayWiseDays: _frequency == _kDayWise ? _dayWiseDays.toList() : null,
           quantity: _quantity,
@@ -248,6 +249,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
   Future<void> _submitWithOnlinePayment() async {
     final orderResult = await getIt<PaymentRepository>().createOrderForSubscription(
       productId: widget.product.id,
+          variantId: widget.product.variantId,
       frequency: _frequency,
       dayWiseDays: _frequency == _kDayWise ? _dayWiseDays.toList() : null,
       quantity: _quantity,
@@ -295,6 +297,7 @@ class _SubscribeScreenState extends ConsumerState<SubscribeScreen> {
   }) async {
     final failure = await ref.read(subscriptionProvider).create(
           productId: widget.product.id,
+          variantId: widget.product.variantId,
           frequency: _frequency,
           dayWiseDays: _frequency == _kDayWise ? _dayWiseDays.toList() : null,
           quantity: _quantity,

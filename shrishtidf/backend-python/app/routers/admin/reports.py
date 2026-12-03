@@ -531,6 +531,16 @@ def _resolve_planner(request: Request, db) -> list:
     return resolved
 
 
+def _packet_size(variant, packaging):
+    """What one physical packet is: a 1 L line made of 2 packets is "500 ml"
+    pouches, so the planner counts pouches of one size, not mixed units."""
+    packets = (variant.packets if variant else None) or 1
+    if packets <= 1 or not variant or not variant.ltrs:
+        return packaging
+    per = float(variant.ltrs) / packets
+    return f"{round(per * 1000)} ml" if per < 1 else f"{per:g} L"
+
+
 def _planner_row(s) -> dict:
     c = s.customers
     variant = s.product_variants
@@ -546,6 +556,7 @@ def _planner_row(s) -> dict:
         "packaging": (variant.size_label if variant else None) or (s.products.size if s.products else None),
         "qty": s.quantity,
         "packets": s.quantity * ((variant.packets if variant else None) or 1),
+        "packetSize": _packet_size(variant, (variant.size_label if variant else None) or (s.products.size if s.products else None)),
         "frequency": s.frequency,
         "deliveryDate": s.next_delivery_date,
     }
@@ -556,7 +567,7 @@ def _pivot(rows: list[dict], group_by: str) -> dict:
     columns_set: set[str] = set()
     groups: dict[str, dict[str, int]] = {}
     for r in rows:
-        col = f"{r['product']} - {r['packaging']}"
+        col = f"{r['product']} - {r.get('packetSize') or r['packaging']} packets"
         columns_set.add(col)
         bucket = groups.setdefault(r[group_key], {})
         bucket[col] = bucket.get(col, 0) + r["packets"]
@@ -581,10 +592,10 @@ def daily_planner_export(request: Request, db: DB, user: dict = perm("daily_plan
     group_by = _group_by(request)
     rows = [_planner_row(s) for s in _resolve_planner(request, db)]
     if group_by == "none":
-        header = ["Customer", "Address", "Mobile", "Hub", "City", "Delivery Boy", "Mode", "Product", "Packaging", "Qty", "Type", "Delivery Mode"]
+        header = ["Customer", "Address", "Mobile", "Hub", "City", "Delivery Boy", "Mode", "Product", "Packaging", "Qty", "Packets", "Type", "Delivery Mode"]
         body = [
             [r["customerName"], r["address"], r["mobile"], r["hub"], r["city"], r["deliveryBoy"], r["mode"],
-             r["product"], r["packaging"], r["qty"], r["frequency"], r["mode"]]
+             r["product"], r["packaging"], r["qty"], f'{r["packets"]} x {r["packetSize"]}', r["frequency"], r["mode"]]
             for r in rows
         ]
     else:
