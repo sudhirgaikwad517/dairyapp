@@ -90,11 +90,17 @@ export default function AddEditContentPage() {
               <label className="block text-xs font-medium text-gray-500 mb-1">Content<span className="text-red-600 ml-0.5">*</span></label>
               <textarea
                 className="flex w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                rows={12}
+                rows={20}
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                placeholder="Page content shown to customers in the app..."
+                placeholder="Page content shown to customers on the website and in the app..."
               />
+              <p className="mt-1 text-xs text-gray-500">
+                Shown on the website and in the app as soon as you save, no app update needed. Leave an empty line
+                between paragraphs. Start a paragraph with <code>**Heading:**</code> to show a bold heading above it,
+                e.g. <code>**Delivery time:** Order before 9 pm…</code>. Website pages use the slugs about_us,
+                privacy_policy, terms, refund_policy and shipping_policy.
+              </p>
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-500 mb-1">Status<span className="text-red-600 ml-0.5">*</span></label>

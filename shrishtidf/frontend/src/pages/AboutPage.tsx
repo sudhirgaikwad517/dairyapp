@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 
-import { ContentCard } from "@/components/layout/ContentCard";
+import { ContentCard, MarkdownText } from "@/components/layout/ContentCard";
 import { PageHero } from "@/components/layout/PageHero";
 import { SiteShell } from "@/components/layout/SiteShell";
+import { useContentPage } from "@/hooks/use-content-page";
+import { ABOUT_US } from "@/lib/page-content";
 
 const SERVICE_AREAS = [
   "Ravet",
@@ -28,6 +30,8 @@ const SERVICE_AREAS = [
 ];
 
 export function AboutPage() {
+  // The story is edited in Admin → About Us & Policies (slug about_us).
+  const about = useContentPage("about_us", { title: "About Us", content: ABOUT_US });
   return (
     <SiteShell>
       <PageHero
@@ -37,21 +41,7 @@ export function AboutPage() {
       />
       <div className="mx-auto max-w-4xl px-4 py-12 space-y-8">
         <ContentCard>
-          <p className="text-muted-foreground leading-relaxed">
-            We started with a simple concept of providing milk that is pure, natural and unadulterated. Milk is an
-            integral part of our lives — with all its nutrition values and health benefits, drinking milk daily has
-            been our tradition from a long time. But as the demand of milk increased, the concern over milk quality has
-            also increased. Many surveys say the maximum amount of milk consumed in India is mostly adulterated.
-          </p>
-          <p className="text-muted-foreground leading-relaxed mt-4">
-            So we took this as a challenge and started this initiative of providing milk that is unadulterated, pure and
-            safe to consume. With a family of 20 farmers and 500+ Gir cows, we are running with a mission to reach out
-            to people who are looking for a healthy milk option.
-          </p>
-          <p className="text-muted-foreground leading-relaxed mt-4">
-            Our vision is to become the most trustable dairy farm in this growing A2 culture. We are doing this by
-            educating and awaring maximum people about A2 milk and its benefits. Here, for a change.
-          </p>
+          <MarkdownText text={about.content} />
         </ContentCard>
         <ContentCard>
           <h2 className="font-display text-xl font-bold mb-4 text-foreground">Area we Serve</h2>
