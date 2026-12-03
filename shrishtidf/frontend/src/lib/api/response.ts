@@ -35,6 +35,7 @@ export const API_ROUTES = {
   categoryById: (id: string) => `/api/v1/categories/${id}`,
   contact: "/api/v1/contact",
   cart: "/api/v1/cart",
+  cartItems: "/api/v1/cart/items",
   cartItem: (id: string) => `/api/v1/cart/items/${id}`,
   orders: "/api/v1/orders",
   orderById: (id: string) => `/api/v1/orders/${id}`,

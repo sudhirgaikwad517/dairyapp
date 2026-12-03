@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { apiUrl, fetchOptions } from "@/lib/api/client";
 import type { CartDto, OrderDto } from "@/lib/api/types";
@@ -107,7 +108,7 @@ export function useCart(): UseCartResult {
     ) => {
       if (openCart) setOpen(true);
 
-      const res = await fetch(apiUrl(API_ROUTES.cart), {
+      const res = await fetch(apiUrl(API_ROUTES.cartItems), {
         ...fetchOptions,
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -118,9 +119,18 @@ export function useCart(): UseCartResult {
           ...(variantId ? { variantId } : {}),
         }),
       });
-      const data = await parseCartResponse(res);
-      if (!data) return false;
-      setCart(data);
+      let json: { success?: boolean; data?: CartDto; error?: { message?: string }; message?: string } | null = null;
+      try {
+        json = await res.json();
+      } catch {
+        json = null;
+      }
+      if (!json?.success || !json.data) {
+        toast.error(json?.message || json?.error?.message || "Could not add this item to your cart. Please try again.");
+        if (openCart) setOpen(false);
+        return false;
+      }
+      setCart(json.data);
       return true;
     },
     [setCart],
