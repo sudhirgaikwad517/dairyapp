@@ -78,12 +78,23 @@ def customer_city(db: Session, customer) -> str | None:
     return _city_of_address(db, customer.city, customer.pincode)
 
 
+# First three digits of a PIN code -> the city we price for. Used when the PIN
+# isn't a configured delivery zone, so a mistyped city ("Ahmedabad" with a
+# Mumbai PIN) can't silently hide every city-priced product. 410 is left out on
+# purpose: it covers both Navi Mumbai (410210) and the Pune outskirts (410501).
+PIN_PREFIX_CITY = {"400": "Mumbai", "401": "Mumbai", "411": "Pune", "412": "Pune"}
+
+
 def _city_of_address(db: Session, city, pincode) -> str | None:
-    """The delivery zone's city for the PIN code wins over free-typed text."""
-    if pincode:
-        zone = db.scalar(select(m.delivery_zones).where(m.delivery_zones.pincode == str(pincode).strip()))
+    """The delivery zone's city for the PIN code wins, then the city the PIN
+    belongs to, then the free-typed text."""
+    pin = str(pincode or "").strip()
+    if pin:
+        zone = db.scalar(select(m.delivery_zones).where(m.delivery_zones.pincode == pin))
         if zone is not None and zone.city:
             return zone.city
+        if len(pin) == 6 and pin[:3] in PIN_PREFIX_CITY:
+            return PIN_PREFIX_CITY[pin[:3]]
     return city or None
 
 
