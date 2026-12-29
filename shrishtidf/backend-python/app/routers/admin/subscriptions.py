@@ -255,6 +255,11 @@ def customer_plans(customer_id: str, db: DB, user: dict = perm("subscriptions", 
     ])
 
 
+def _plan_summary(s) -> str:
+    size = f" - {s.product_variants.size_label}" if s.product_variants else ""
+    return f"{s.products.name if s.products else 'Product'}{size} (Qty {s.quantity}, {s.frequency.replace('_', ' ')}, {s.status})"
+
+
 @router.post("/subscriptions/subscribe")
 @guard("Server Error")
 def subscribe(body: Body, db: DB, user: dict = perm("subscribe", "create")):
@@ -269,6 +274,30 @@ def subscribe(body: Body, db: DB, user: dict = perm("subscribe", "create")):
     is_prepaid = customer.customer_type == "prepaid"
     now = m.utcnow()
     created = 0
+
+    # A second plan is delivered on top of the first, so admin must confirm it.
+    # The lock makes a double click see the plan its first click created.
+    if body.get("confirmDuplicate") is not True:
+        db.execute(select(m.customers.id).where(m.customers.id == customer_id).with_for_update())
+        starts = [parse_date_only(i["startDate"]) for i in items if truthy(i.get("startDate"))]
+        first_start = max(min(starts, default=earliest), earliest)
+        existing = db.scalars(
+            select(m.subscriptions)
+            .where(
+                m.subscriptions.customer_id == customer_id,
+                m.subscriptions.status.in_(["active", "paused"]),
+                or_(m.subscriptions.expires_at.is_(None), m.subscriptions.expires_at >= first_start),
+            )
+            .options(selectinload(m.subscriptions.products), selectinload(m.subscriptions.product_variants))
+            .order_by(m.subscriptions.created_at)
+        ).all()
+        if existing:
+            return fail(
+                409,
+                "This customer already has a running subscription.",
+                "ACTIVE_SUBSCRIPTION_EXISTS",
+                {"plans": [_plan_summary(s) for s in existing]},
+            )
 
     # Each plan was its own insert in the Node version, so a later item
     # failing validation left the earlier ones in place — same here.

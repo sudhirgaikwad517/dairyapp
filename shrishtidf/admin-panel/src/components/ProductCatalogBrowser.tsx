@@ -5,7 +5,7 @@ import { Input } from './ui/Input';
 import { Button } from './ui/Button';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import { PackageSearch, Send } from 'lucide-react';
+import { AlertTriangle, PackageSearch, Send } from 'lucide-react';
 
 type Mode = 'subscribe' | 'onetime';
 
@@ -52,6 +52,14 @@ export default function ProductCatalogBrowser({ customerId, mode }: { customerId
   const [submittingProductId, setSubmittingProductId] = useState<string | null>(null);
   const [submittingAll, setSubmittingAll] = useState(false);
   const [message, setMessage] = useState('');
+  /// Set when the customer already has a running plan: what it is, and how to go ahead anyway.
+  const [duplicate, setDuplicate] = useState<{ plans: string[]; proceed: () => void } | null>(null);
+
+  const handleError = (err: any, proceed: () => void) => {
+    const body = err?.response?.data;
+    if (body?.errorCode === 'ACTIVE_SUBSCRIPTION_EXISTS') setDuplicate({ plans: body.data.plans, proceed });
+    else setMessage(body?.message || 'Unable to complete this request.');
+  };
 
   const { data, isLoading } = useQuery({
     queryKey: ['subscriptionCatalog', customerId, mode],
@@ -117,14 +125,14 @@ export default function ProductCatalogBrowser({ customerId, mode }: { customerId
 
   const rowIsValid = (row: RowState) => row.qty > 0 && (row.frequency !== 'day_wise' || row.dayWiseDays.length > 0);
 
-  const submitOne = async (product: any) => {
+  const submitOne = async (product: any, confirmDuplicate = false) => {
     const row = rows[product.id];
     if (!row || !rowIsValid(row)) return;
     setSubmittingProductId(product.id);
     setMessage('');
     try {
       if (mode === 'subscribe') {
-        await api.post('/admin/subscriptions/subscribe', { customerId, items: [buildItem(product)] });
+        await api.post('/admin/subscriptions/subscribe', { customerId, items: [buildItem(product)], confirmDuplicate });
       } else {
         await api.post('/admin/subscriptions/one-time-order', { customerId, deliveryDate: row.date, items: [buildItem(product)] });
       }
@@ -132,13 +140,13 @@ export default function ProductCatalogBrowser({ customerId, mode }: { customerId
       setMessage(`${product.name} ${mode === 'subscribe' ? 'subscribed' : 'ordered'} successfully.`);
       queryClient.invalidateQueries({ queryKey: ['subscriptionCatalog', customerId, mode] });
     } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Unable to complete this request.');
+      handleError(err, () => submitOne(product, true));
     } finally {
       setSubmittingProductId(null);
     }
   };
 
-  const submitAll = async () => {
+  const submitAll = async (confirmDuplicate = false) => {
     if (!data) return;
     const items: any[] = [];
     for (const category of data.categories) {
@@ -152,7 +160,7 @@ export default function ProductCatalogBrowser({ customerId, mode }: { customerId
     setMessage('');
     try {
       if (mode === 'subscribe') {
-        await api.post('/admin/subscriptions/subscribe', { customerId, items });
+        await api.post('/admin/subscriptions/subscribe', { customerId, items, confirmDuplicate });
       } else {
         const firstProductId = Object.keys(rows).find((id) => rows[id].qty > 0);
         const date = firstProductId ? rows[firstProductId].date : tomorrowStr();
@@ -165,7 +173,7 @@ export default function ProductCatalogBrowser({ customerId, mode }: { customerId
       });
       setMessage(`${items.length} product(s) ${mode === 'subscribe' ? 'subscribed' : 'added to the order'} successfully.`);
     } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Unable to complete this request.');
+      handleError(err, () => submitAll(true));
     } finally {
       setSubmittingAll(false);
     }
@@ -186,13 +194,34 @@ export default function ProductCatalogBrowser({ customerId, mode }: { customerId
             <p className="text-xs text-gray-500">Total (Inclusive of GST)</p>
             <p className="text-lg font-bold text-gray-900">Rs. {total.toFixed(2)}</p>
           </div>
-          <Button onClick={submitAll} disabled={submittingAll || total === 0} className="gap-2">
+          <Button onClick={() => submitAll()} disabled={submittingAll || total === 0} className="gap-2">
             <Send size={16} /> {submittingAll ? 'Submitting...' : mode === 'subscribe' ? 'Subscribe' : 'One Time Order'}
           </Button>
         </div>
       </div>
 
       {message && <div className="rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-sm px-4 py-3">{message}</div>}
+
+      {duplicate && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="duplicate-title" className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+            <h3 id="duplicate-title" className="text-lg font-bold text-gray-900 flex items-center gap-2">
+              <AlertTriangle className="text-amber-600 shrink-0" size={20} /> Subscription already running
+            </h3>
+            <p className="text-sm text-gray-700 mt-3">{data.customer.name} already has:</p>
+            <ul className="mt-2 space-y-1 text-sm font-medium text-gray-900 list-disc pl-5">
+              {duplicate.plans.map((plan, i) => <li key={i}>{plan}</li>)}
+            </ul>
+            <p className="text-sm text-gray-700 mt-3">
+              If you add this one, the customer will get <b>both</b> deliveries. To change the quantity, size or schedule, use Change Request on the running subscription instead.
+            </p>
+            <div className="flex justify-end gap-2 mt-5">
+              <Button variant="outline" onClick={() => { duplicate.proceed(); setDuplicate(null); }}>Add anyway</Button>
+              <Button autoFocus onClick={() => setDuplicate(null)}>Don't add</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {data.categories.length === 0 && (
         <div className="text-center text-gray-500 py-10">
