@@ -9,8 +9,7 @@ from ..core.deps import DB, Body
 from ..core.http import fail, guard, js_number, ok, query, respond, truthy
 from ..core.security import authenticate_delivery_boy, check_password, revoke_token, sign_delivery_boy_token
 from ..core.serialize import to_dict
-from ..services.daily_delivery import is_due_on, save_delivery
-from ..services.subscription_lifecycle import promote_pending_if_due
+from ..services.daily_delivery import due_subscriptions, save_delivery
 
 router = APIRouter(prefix="/delivery-boy")
 DeliveryBoy = Depends(authenticate_delivery_boy)
@@ -81,30 +80,12 @@ def _run_row(row, extra: dict) -> dict:
 def _due_subscriptions(db, boy_id, day, subscription_id=None) -> list:
     """This boy's active subscriptions that should be delivered on `day` (today)."""
     s = m.subscriptions
-    conditions = [s.status == "active", s.next_delivery_date <= day, m.customers.delivery_boy_id == boy_id]
+    conditions = [s.customer_id.in_(select(m.customers.id).where(m.customers.delivery_boy_id == boy_id))]
     if subscription_id is not None:
         conditions.append(s.id == subscription_id)
-    subs = db.scalars(
-        select(s)
-        .join(m.customers, m.customers.id == s.customer_id)
-        .where(*conditions)
-        .options(selectinload(s.customers), selectinload(s.products), selectinload(s.product_variants))
-    ).all()
-
-    vacations: dict = {}
-    for v in db.scalars(select(m.vacations).where(
-        m.vacations.customer_id.in_({sub.customer_id for sub in subs}),
-        m.vacations.from_date <= day,
-        m.vacations.to_date >= day,
-    )):
-        vacations.setdefault(v.customer_id, []).append((v.from_date, v.to_date))
-
-    due = []
-    for sub in subs:
-        promote_pending_if_due(db, sub, day)
-        if is_due_on(sub, day, vacations.get(sub.customer_id, [])):
-            due.append(sub)
-    return due
+    return due_subscriptions(
+        db, day, conditions, [selectinload(s.customers), selectinload(s.products), selectinload(s.product_variants)]
+    )
 
 
 @router.get("/run")

@@ -7,9 +7,10 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from ... import models as m
-from ...core.dates import format_date_only, format_timestamp_date, js_date, local_today, parse_date_only
+from ...core.dates import format_date_only, format_timestamp_date, india_today, js_date, local_today, parse_date_only
 from ...core.deps import DB
 from ...core.http import guard, ok, query
+from ...services.daily_delivery import due_subscriptions
 from ...services.subscription_lifecycle import promote_pending_if_due, skip_vacation_days
 from .common import csv_response, paginate, perm, total_pages
 
@@ -477,8 +478,8 @@ def change_requests(request: Request, db: DB, user: dict = perm("change_request_
 
 # ---- daily planner (+ hub / delivery-boy pivots, pending delivery) ---------------------
 
-def _resolve_planner(request: Request, db) -> list:
-    date_str = query(request, "date") or format_date_only(local_today())
+def _planner_rows(request: Request, db) -> list[dict]:
+    date_str = query(request, "date") or format_date_only(india_today())
     target = parse_date_only(date_str)
     pending_only = query(request, "pendingOnly") == "true"
 
@@ -491,44 +492,42 @@ def _resolve_planner(request: Request, db) -> list:
             customer_conditions.append(column.ilike(f"%{query(request, param)}%"))
 
     customer = selectinload(m.subscriptions.customers)
+    in_scope = m.subscriptions.customer_id.in_(select(m.customers.id).where(*customer_conditions))
+    options = [
+        customer,
+        customer.selectinload(m.customers.hubs),
+        customer.selectinload(m.customers.delivery_boys),
+        selectinload(m.subscriptions.products),
+        selectinload(m.subscriptions.product_variants),
+        selectinload(m.subscriptions.delivery_modes),
+    ]
+    if not pending_only:
+        rows = [_planner_row(s, target) for s in due_subscriptions(db, target, [in_scope], options)]
+        if target <= india_today():
+            db.commit()  # change requests that have taken effect
+        return rows
+
     candidates = db.scalars(
         select(m.subscriptions)
-        .where(
-            m.subscriptions.status == "active",
-            m.subscriptions.next_delivery_date <= target,
-            m.subscriptions.customer_id.in_(select(m.customers.id).where(*customer_conditions)),
-        )
-        .options(
-            customer,
-            customer.selectinload(m.customers.hubs),
-            customer.selectinload(m.customers.delivery_boys),
-            selectinload(m.subscriptions.products),
-            selectinload(m.subscriptions.product_variants),
-            selectinload(m.subscriptions.delivery_modes),
-        )
+        .where(m.subscriptions.status == "active", m.subscriptions.next_delivery_date <= target, in_scope)
+        .options(*options)
     ).all()
-
     resolved = []
     for sub in candidates:
         promote_pending_if_due(db, sub, target)
         final = skip_vacation_days(db, sub, target)
         db.commit()
-        if final is None:
-            continue
-        if (final > target) if pending_only else (final != target):
-            continue
-        resolved.append(sub)
+        if final is not None and final <= target:
+            resolved.append(sub)
 
-    if pending_only:
-        due_dates = {s.next_delivery_date for s in resolved}
-        marked = {
-            (sid, d) for sid, d in db.execute(
-                select(m.delivery_records.subscription_id, m.delivery_records.delivery_date)
-                .where(m.delivery_records.delivery_date.in_(due_dates))
-            )
-        } if due_dates else set()
-        resolved = [s for s in resolved if (s.id, s.next_delivery_date) not in marked]
-    return resolved
+    due_dates = {s.next_delivery_date for s in resolved}
+    marked = {
+        (sid, d) for sid, d in db.execute(
+            select(m.delivery_records.subscription_id, m.delivery_records.delivery_date)
+            .where(m.delivery_records.delivery_date.in_(due_dates))
+        )
+    } if due_dates else set()
+    return [_planner_row(s, s.next_delivery_date) for s in resolved if (s.id, s.next_delivery_date) not in marked]
 
 
 def _packet_size(variant, packaging):
@@ -541,7 +540,7 @@ def _packet_size(variant, packaging):
     return f"{round(per * 1000)} ml" if per < 1 else f"{per:g} L"
 
 
-def _planner_row(s) -> dict:
+def _planner_row(s, delivery_date) -> dict:
     c = s.customers
     variant = s.product_variants
     return {
@@ -558,7 +557,7 @@ def _planner_row(s) -> dict:
         "packets": s.quantity * ((variant.packets if variant else None) or 1),
         "packetSize": _packet_size(variant, (variant.size_label if variant else None) or (s.products.size if s.products else None)),
         "frequency": s.frequency,
-        "deliveryDate": s.next_delivery_date,
+        "deliveryDate": delivery_date,
     }
 
 
@@ -590,7 +589,7 @@ def _group_by(request: Request) -> str:
 @guard("Server Error")
 def daily_planner_export(request: Request, db: DB, user: dict = perm("daily_planner", "excel")):
     group_by = _group_by(request)
-    rows = [_planner_row(s) for s in _resolve_planner(request, db)]
+    rows = _planner_rows(request, db)
     if group_by == "none":
         header = ["Customer", "Address", "Mobile", "Hub", "City", "Delivery Boy", "Mode", "Product", "Packaging", "Qty", "Packets", "Type", "Delivery Mode"]
         body = [
@@ -609,9 +608,9 @@ def daily_planner_export(request: Request, db: DB, user: dict = perm("daily_plan
 @router.get("/reports/daily-planner")
 @guard("Server Error")
 def daily_planner(request: Request, db: DB, user: dict = perm("daily_planner", "view")):
-    date_str = query(request, "date") or format_date_only(local_today())
+    date_str = query(request, "date") or format_date_only(india_today())
     group_by = _group_by(request)
-    rows = [_planner_row(s) for s in _resolve_planner(request, db)]
+    rows = _planner_rows(request, db)
     if group_by == "none":
         return ok({"date": date_str, "rows": rows, "total": len(rows)})
     return ok({"date": date_str, **_pivot(rows, group_by)})

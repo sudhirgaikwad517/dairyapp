@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models as m
-from .subscription_lifecycle import add_frequency_days, parse_day_wise_days
+from .subscription_lifecycle import add_frequency_days, parse_day_wise_days, promote_pending_if_due
 
 
 def is_due_on(sub: "m.subscriptions", target: date, vacations: list[tuple[date, date]]) -> bool:
@@ -27,6 +27,27 @@ def is_due_on(sub: "m.subscriptions", target: date, vacations: list[tuple[date, 
     while current < target:
         current = add_frequency_days(current, sub.frequency, days)
     return current == target
+
+
+def due_subscriptions(db: Session, target: date, conditions: list, options: list) -> list:
+    """Active subscriptions matching `conditions` that should be delivered on `target`,
+    with any change request effective by then applied. The caller commits — but only
+    for today or earlier: for a future date the changes must be left to roll back."""
+    s = m.subscriptions
+    subs = db.scalars(
+        select(s).where(s.status == "active", s.next_delivery_date <= target, *conditions).options(*options)
+    ).all()
+
+    vacations: dict = {}
+    for v in db.scalars(select(m.vacations).where(m.vacations.from_date <= target, m.vacations.to_date >= target)):
+        vacations.setdefault(v.customer_id, []).append((v.from_date, v.to_date))
+
+    due = []
+    for sub in subs:
+        promote_pending_if_due(db, sub, target)
+        if is_due_on(sub, target, vacations.get(sub.customer_id, [])):
+            due.append(sub)
+    return due
 
 
 def _wallet_for_update(db: Session, customer_id, now):
@@ -78,7 +99,9 @@ def save_delivery(
     record.quantity_ordered = quantity_ordered
     record.quantity_delivered = quantity_delivered
     record.pending_qty = quantity_ordered - quantity_delivered
-    record.status = status
+    # Admin's save re-sends every row; keep the delivery boy's reason for a zero.
+    if not (status == "not_delivered" and record.status in ("skipped", "damaged")):
+        record.status = status
     record.delivered_at = now
     record.updated_at = now
     for column, value in changes.items():

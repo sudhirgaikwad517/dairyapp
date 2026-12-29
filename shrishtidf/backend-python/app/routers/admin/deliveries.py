@@ -6,12 +6,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from ... import models as m
-from ...core.dates import format_date_only, js_date_to_date, local_today, parse_date_only
+from ...core.dates import format_date_only, india_today, js_date_to_date, parse_date_only
 from ...core.deps import DB, Body
 from ...core.http import fail, guard, js_number, ok, query, respond, truthy
 from ...core.security import hash_password
-from ...services.daily_delivery import save_delivery
-from ...services.subscription_lifecycle import promote_pending_if_due, skip_vacation_days
+from ...services.daily_delivery import due_subscriptions, save_delivery
 from .common import coalesce, csv_response, num0, paginate, perm, total_pages
 
 router = APIRouter()
@@ -244,7 +243,7 @@ def _product_label(product, variant) -> str:
 @router.get("/logistics/daily-deliveries")
 @guard("Server Error")
 def daily_index(request: Request, db: DB, user: dict = perm("mark_daily_delivery", "view")):
-    date_str = query(request, "date") or format_date_only(local_today())
+    date_str = query(request, "date") or format_date_only(india_today())
     target = parse_date_only(date_str)
     only_unmarked = query(request, "unmarked") == "true"
 
@@ -271,31 +270,15 @@ def daily_index(request: Request, db: DB, user: dict = perm("mark_daily_delivery
         )
     ).all()
 
-    due = [] if only_unmarked else db.scalars(
-        select(m.subscriptions)
-        .where(
-            m.subscriptions.status == "active",
-            m.subscriptions.next_delivery_date <= target,
-            m.subscriptions.customer_id.in_(customer_ids),
-        )
-        .options(
+    resolved = [] if only_unmarked else due_subscriptions(
+        db, target,
+        [m.subscriptions.customer_id.in_(customer_ids)],
+        [
             *customer_options(m.subscriptions.customers),
             selectinload(m.subscriptions.products),
             selectinload(m.subscriptions.product_variants),
-        )
-    ).all()
-
-    # Candidates include anything overdue (next_delivery_date <= target), because a
-    # subscription can be "stuck" behind a vacation window or an unpromoted pending
-    # change — this fast-forwards/promotes it and checks whether it actually lands
-    # on the target date.
-    resolved = []
-    for sub in due:
-        promote_pending_if_due(db, sub, target)
-        final_due = skip_vacation_days(db, sub, target)
-        db.commit()
-        if final_due is not None and final_due == target:
-            resolved.append(sub)
+        ],
+    )
 
     rows = []
     for r in records:
@@ -351,7 +334,10 @@ def daily_index(request: Request, db: DB, user: dict = perm("mark_daily_delivery
             "deliveredAt": None,
         })
 
-    return respond({"success": True, "data": [_map_row(r) for r in rows], "date": date_str})
+    data = [_map_row(r) for r in rows]
+    if target <= india_today():
+        db.commit()  # change requests that have taken effect
+    return respond({"success": True, "data": data, "date": date_str})
 
 
 @router.post("/logistics/daily-deliveries")
