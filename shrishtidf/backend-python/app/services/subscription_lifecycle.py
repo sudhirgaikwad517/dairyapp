@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import models as m
@@ -10,6 +10,11 @@ from ..core.http import js_int
 # 'weekly' is kept only for rows created before 'every_3_days'/'day_wise'
 # existed — add_frequency_days still honors it, but nothing new should write it.
 SUBSCRIPTION_FREQUENCIES = ("daily", "alternate_days", "every_3_days", "day_wise")
+
+# wallet_transactions.reference_type for what a prepaid customer paid for a change:
+# pending until the change starts (still refundable), then final.
+CHANGE_CHARGE_PENDING = "subscription_change_pending"
+CHANGE_CHARGE = "subscription_change"
 
 
 def parse_day_wise_days(value: str | None) -> list[int]:
@@ -91,6 +96,64 @@ def is_on_vacation(db: Session, customer_id: str, day: date) -> bool:
     return (count or 0) > 0
 
 
+def is_paused_on(sub: "m.subscriptions", day: date) -> bool:
+    """A pause covers paused_from..paused_until (inclusive; open-ended without
+    an until date). The status says "paused" from the moment it is requested, but
+    deliveries before it starts and after it ends still happen."""
+    if sub.status != "paused":
+        return False
+    if sub.paused_from and day < sub.paused_from:
+        return False
+    return not (sub.paused_until and day > sub.paused_until)
+
+
+def delivers_on(day: date):
+    """SQL condition: running, or paused but not on `day` (see is_paused_on)."""
+    s = m.subscriptions
+    return or_(s.status == "active", (s.status == "paused") & or_(s.paused_from > day, s.paused_until < day))
+
+
+def start_pause(sub: "m.subscriptions", first_day: date, until: date | None) -> str | None:
+    """Schedules a pause. Returns what is wrong with the request, or None."""
+    if sub.status not in ("active", "paused"):
+        return "Only a running subscription can be paused."
+    if until and until < first_day:
+        return f"The pause can start on {first_day.isoformat()} at the earliest, so it must end on or after that day."
+    # Pausing again while already paused changes the end, never restarts deliveries.
+    if sub.status != "paused" or (sub.paused_from and sub.paused_from > first_day):
+        sub.paused_from = first_day
+    sub.status = "paused"
+    sub.paused_until = until
+    sub.updated_at = m.utcnow()
+    return None
+
+
+def end_pause(sub: "m.subscriptions", first_day: date, today: date) -> None:
+    """Back to active (from paused, or inactive). Once deliveries had stopped, the schedule moves on to its first
+    delivery from `first_day`, so the paused days don't come back as missed ones."""
+    if not (sub.status == "paused" and sub.paused_from and sub.paused_from > today):
+        days = parse_day_wise_days(sub.day_wise_days)
+        while sub.next_delivery_date and sub.next_delivery_date < first_day:
+            sub.next_delivery_date = add_frequency_days(sub.next_delivery_date, sub.frequency, days)
+    sub.status = "active"
+    sub.paused_from = None
+    sub.paused_until = None
+    sub.updated_at = m.utcnow()
+
+
+def resume_ended_pauses(db: Session, today: date) -> int:
+    """Turns every pause whose last day has passed back to active. Commits."""
+    subs = db.scalars(
+        select(m.subscriptions)
+        .where(m.subscriptions.status == "paused", m.subscriptions.paused_until < today)
+        .with_for_update(skip_locked=True)
+    ).all()
+    for sub in subs:
+        end_pause(sub, sub.paused_until + timedelta(days=1), today)
+    db.commit()
+    return len(subs)
+
+
 def promote_pending_if_due(db: Session, sub: "m.subscriptions", target: date) -> bool:
     """Applies a previously-requested Change Request once its effective date is reached.
     Returns True if something was promoted (caller should re-read relations that may
@@ -103,16 +166,31 @@ def promote_pending_if_due(db: Session, sub: "m.subscriptions", target: date) ->
     if sub.pending_quantity is not None:
         sub.quantity = sub.pending_quantity
     if sub.pending_variant_id:
+        if str(sub.pending_variant_id) != str(sub.variant_id):
+            # A different size is billed at its own price.
+            sub.rate = int(db.get(m.product_variants, sub.pending_variant_id).subscription)
         sub.variant_id = sub.pending_variant_id
     if sub.pending_frequency:
-        sub.frequency = sub.pending_frequency
         # day_wise_days only makes sense alongside a 'day_wise' frequency —
         # clear it when switching away so a stale weekday list can't linger.
-        sub.day_wise_days = (sub.pending_day_wise_days or None) if sub.pending_frequency == "day_wise" else None
+        # No new days sent for a plan that stays day wise means "same days".
+        same = sub.day_wise_days if sub.frequency == "day_wise" else None
+        sub.day_wise_days = (sub.pending_day_wise_days or same) if sub.pending_frequency == "day_wise" else None
+        sub.frequency = sub.pending_frequency
     if sub.pending_delivery_slot_id is not None:
         sub.delivery_slot_id = sub.pending_delivery_slot_id
     if sub.pending_delivery_mode_id is not None:
         sub.delivery_mode_id = sub.pending_delivery_mode_id
+
+    db.execute(
+        update(m.wallet_transactions)
+        .where(
+            m.wallet_transactions.customer_id == sub.customer_id,
+            m.wallet_transactions.reference_type == CHANGE_CHARGE_PENDING,
+            m.wallet_transactions.reference_id == str(sub.id),
+        )
+        .values(reference_type=CHANGE_CHARGE)
+    )
 
     sub.change_effective_date = None
     sub.pending_quantity = None

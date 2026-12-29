@@ -20,10 +20,15 @@ def local_today() -> date:
     return date.today()
 
 
+def india_now() -> datetime:
+    """The wall clock in India whatever the server's timezone."""
+    return (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).replace(tzinfo=None)
+
+
 def india_today() -> date:
-    """Today in India whatever the server's timezone: the server runs on UTC, where
-    the early-morning milk round (before 5:30 AM IST) is still the previous day."""
-    return (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
+    """Today in India: on a UTC clock the early-morning milk round (before
+    5:30 AM IST) is still the previous day."""
+    return india_now().date()
 
 
 def format_date_only(value: date | datetime) -> str:

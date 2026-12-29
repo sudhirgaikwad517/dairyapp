@@ -238,7 +238,14 @@ export default function Subscriptions() {
                     <TableCell className="text-right font-medium text-gray-900">{s.qty}</TableCell>
                     <TableCell className="text-right text-gray-700">{s.rate ?? '—'}</TableCell>
                     <TableCell className="text-gray-700">{s.deliveryType || '—'}</TableCell>
-                    <TableCell>{statusBadge(s.status)}</TableCell>
+                    <TableCell>
+                      {statusBadge(s.status)}
+                      {s.status === 'paused' && s.pausedFrom && (
+                        <span className="block text-xs text-gray-500 mt-1 whitespace-nowrap">
+                          from {String(s.pausedFrom).slice(0, 10)}{s.pausedUntil ? ` to ${String(s.pausedUntil).slice(0, 10)}` : ''}
+                        </span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
                         {(s.status === 'active' || s.status === 'expired') && (

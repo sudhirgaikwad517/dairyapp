@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .. import models as m
 from ..config import IS_PRODUCTION
+from ..core.dates import india_today
 from ..core.http import ServiceError
 from ..core.security import check_password, hash_password
 from .activity_log import log_activity
@@ -304,7 +305,7 @@ def delete_account(db: Session, phone_or_email: str, password: str) -> None:
     requires billing records to be kept.
     """
     customer = _check_login(db, phone_or_email, password)
-    cid, now, today = customer.id, m.utcnow(), m.utcnow().date()
+    cid, now, today = customer.id, m.utcnow(), india_today()
 
     for sub in db.scalars(select(m.subscriptions).where(
         m.subscriptions.customer_id == cid, m.subscriptions.status.notin_(["cancelled", "inactive"]),

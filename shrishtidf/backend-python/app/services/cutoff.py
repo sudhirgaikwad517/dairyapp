@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from .. import models as m
+from ..core.dates import india_now
 
 CUTOFF_SETTING_KEY = "cutoff_time"
 DEFAULT_CUTOFF = "22:00"  # 10 PM, 24-hour "HH:mm"
@@ -29,8 +30,8 @@ def compute_earliest_effective_date(cutoff_time: str, now: datetime | None = Non
     effect the very next calendar day. Requested at/after the cutoff, tomorrow's
     delivery is already locked in, so it takes effect the day after that instead.
 
-    Uses the server's local clock, as the Node version did."""
-    now = now or datetime.now()
+    The cutoff is a time in India, so that is the clock it is compared with."""
+    now = now or india_now()
     parts = str(cutoff_time).split(":")
     hours = int(parts[0])
     minutes = int(parts[1]) if len(parts) > 1 and parts[1] else 0

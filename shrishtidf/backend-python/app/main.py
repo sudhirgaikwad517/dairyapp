@@ -5,15 +5,19 @@ Response shapes and auth tokens are what those clients were built against
 (originally an Express + Prisma backend), so keep them stable.
 """
 import logging
+import threading
 import time
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from .config import CORS_ORIGINS, IS_PRODUCTION, PORT, UPLOADS_DIR
+from .core.dates import india_today
 from .core.http import Abort, respond
+from .db import SessionLocal
 from .routers import account, catalog, customer_auth, delivery, shop
 from .routers.admin import (
     access_control,
@@ -37,12 +41,38 @@ from .routers.admin import (
     wallet,
 )
 from .routers.admin.common import AuthUser as AdminAuth
+from .services.subscription_lifecycle import resume_ended_pauses
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("app")
 
+
+def _resume_loop(stop: threading.Event) -> None:
+    """Every few minutes: pauses whose last day has passed become active again.
+    Deliveries already follow the pause dates; this keeps the status right too."""
+    while True:
+        try:
+            with SessionLocal() as db:
+                resumed = resume_ended_pauses(db, india_today())
+            if resumed:
+                logger.info("Resumed %d subscription(s) whose pause ended", resumed)
+        except Exception:
+            logger.exception("Could not resume ended pauses")
+        if stop.wait(5 * 60):
+            return
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    stop = threading.Event()
+    threading.Thread(target=_resume_loop, args=(stop,), daemon=True).start()
+    yield
+    stop.set()
+
+
 app = FastAPI(
     title="Shrishti Dairy API",
+    lifespan=lifespan,
     docs_url=None if IS_PRODUCTION else "/docs",
     redoc_url=None,
     openapi_url=None if IS_PRODUCTION else "/openapi.json",

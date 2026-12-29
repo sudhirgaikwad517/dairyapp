@@ -7,7 +7,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models as m
-from .subscription_lifecycle import add_frequency_days, parse_day_wise_days, promote_pending_if_due
+from .subscription_lifecycle import (
+    add_frequency_days,
+    delivers_on,
+    is_paused_on,
+    parse_day_wise_days,
+    promote_pending_if_due,
+)
+from .wallet import lock_wallet
 
 
 def packet_size(variant, packaging):
@@ -31,6 +38,8 @@ def is_due_on(sub: "m.subscriptions", target: date, vacations: list[tuple[date, 
         return False
     if sub.expires_at and sub.expires_at < target:
         return False
+    if is_paused_on(sub, target):
+        return False
     if any(start <= target <= end for start, end in vacations):
         return False
     days = parse_day_wise_days(sub.day_wise_days)
@@ -40,12 +49,12 @@ def is_due_on(sub: "m.subscriptions", target: date, vacations: list[tuple[date, 
 
 
 def due_subscriptions(db: Session, target: date, conditions: list, options: list) -> list:
-    """Active subscriptions matching `conditions` that should be delivered on `target`,
+    """Running subscriptions matching `conditions` that should be delivered on `target`,
     with any change request effective by then applied. The caller commits — but only
     for today or earlier: for a future date the changes must be left to roll back."""
     s = m.subscriptions
     subs = db.scalars(
-        select(s).where(s.status == "active", s.next_delivery_date <= target, *conditions).options(*options)
+        select(s).where(delivers_on(target), s.next_delivery_date <= target, *conditions).options(*options)
     ).all()
 
     vacations: dict = {}
@@ -58,15 +67,6 @@ def due_subscriptions(db: Session, target: date, conditions: list, options: list
         if is_due_on(sub, target, vacations.get(sub.customer_id, [])):
             due.append(sub)
     return due
-
-
-def _wallet_for_update(db: Session, customer_id, now):
-    wallet = db.scalar(select(m.customer_wallets).where(m.customer_wallets.customer_id == customer_id).with_for_update())
-    if wallet is None:
-        wallet = m.customer_wallets(id=str(uuid.uuid4()), customer_id=customer_id, balance=0, created_at=now, updated_at=now)
-        db.add(wallet)
-        db.flush()
-    return wallet
 
 
 def _qty(value: float) -> str:
@@ -128,7 +128,7 @@ def save_delivery(
     if sub.wallet_auto_debit and sub.customers and sub.customers.customer_type == "postpaid":
         delta_amount = (quantity_delivered - previously_delivered) * float(sub.rate or 0)
         if delta_amount != 0:
-            wallet = _wallet_for_update(db, sub.customer_id, now)
+            wallet = lock_wallet(db, sub.customer_id)
             # Postpaid is allowed to go negative — that running due is the point.
             new_balance = int(wallet.balance) - int(delta_amount)
             wallet.balance = new_balance

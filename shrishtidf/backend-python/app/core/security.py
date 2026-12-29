@@ -221,6 +221,41 @@ class RateLimiter:
             raise Abort(fail(429, self.message, "TOO_MANY_REQUESTS"))
 
 
+class FailedLoginLimiter:
+    """Counts only wrong passwords, per login id and per IP: a team sharing one
+    mobile network isn't locked out by logging in, but guessing is. The login id
+    is counted on its own because the IP can be faked in a proxy header."""
+
+    def __init__(self, per_account: int, per_ip: int, window_seconds: int, message: str):
+        self.limits = {"account": per_account, "ip": per_ip}
+        self.window = window_seconds
+        self.message = message
+        self._fails: dict[tuple[str, str], tuple[float, int]] = {}
+        self._lock = threading.Lock()
+
+    def _keys(self, request: Request, account: str) -> list[tuple[str, str]]:
+        return [("account", account.strip().lower()), ("ip", request.client.host if request.client else "unknown")]
+
+    def check(self, request: Request, account: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            for key in self._keys(request, account):
+                started, count = self._fails.get(key, (now, 0))
+                if now - started < self.window and count >= self.limits[key[0]]:
+                    raise Abort(fail(429, self.message, "TOO_MANY_REQUESTS"))
+
+    def failed(self, request: Request, account: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            for key in self._keys(request, account):
+                started, count = self._fails.get(key, (now, 0))
+                if now - started >= self.window:
+                    started, count = now, 0
+                self._fails[key] = (started, count + 1)
+            if len(self._fails) > 10000:
+                self._fails = {k: v for k, v in self._fails.items() if now - v[0] < self.window}
+
+
 # A phone number can only trigger so many OTPs before it's spam, and an
 # attacker guessing a 6-digit OTP needs far more than a handful of tries —
 # both are capped per IP so one abusive client can't hammer the endpoint.
@@ -229,3 +264,4 @@ otp_verify_limiter = RateLimiter(10, 15 * 60, "Too many attempts. Please try aga
 # Admin/staff login — slows down credential stuffing without getting in the
 # way of a real admin who mistypes a password a couple of times.
 login_limiter = RateLimiter(10, 15 * 60, "Too many login attempts. Please try again in a few minutes.")
+delivery_login_limiter = FailedLoginLimiter(10, 40, 15 * 60, "Too many wrong passwords. Please try again in 15 minutes.")

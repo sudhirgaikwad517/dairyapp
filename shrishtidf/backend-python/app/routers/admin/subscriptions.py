@@ -9,10 +9,10 @@ from ... import models as m
 from ...core.dates import (
     format_date_only,
     format_timestamp_date,
+    india_today,
     js_date,
     local_today,
     parse_date_only,
-    utc_today,
 )
 from ...core.deps import DB, Body
 from ...core.http import fail, guard, js_number, js_round, ok, query, truthy
@@ -22,9 +22,13 @@ from ...services.cutoff import get_earliest_effective_date
 from ...services.subscription_lifecycle import (
     SUBSCRIPTION_FREQUENCIES,
     day_wise_input,
+    end_pause,
     parse_day_wise_days,
+    promote_pending_if_due,
     serialize_day_wise_days,
+    start_pause,
 )
+from ...services.subscription_change import extra_cost, refund_pending_charge, whole_quantity
 from .common import csv_response, paginate, perm, total_pages
 
 router = APIRouter()
@@ -257,6 +261,10 @@ def customer_plans(customer_id: str, db: DB, user: dict = perm("subscriptions", 
     ])
 
 
+def _bad_quantity(items: list) -> bool:
+    return any(truthy(i.get("quantity")) and whole_quantity(i["quantity"]) is None for i in items)
+
+
 def _plan_summary(s) -> str:
     size = f" - {s.product_variants.size_label}" if s.product_variants else ""
     return f"{s.products.name if s.products else 'Product'}{size} (Qty {s.quantity}, {s.frequency.replace('_', ' ')}, {s.status})"
@@ -273,6 +281,8 @@ def subscribe(body: Body, db: DB, user: dict = perm("subscribe", "create")):
         return fail(404, "Customer not found")
 
     _, earliest = get_earliest_effective_date(db)
+    if _bad_quantity(items):
+        return fail(422, "Quantity must be 1 or more")
     is_prepaid = customer.customer_type == "prepaid"
     now = m.utcnow()
     created = 0
@@ -361,9 +371,11 @@ def one_time_order(body: Body, db: DB, user: dict = perm("one_time_order", "crea
     if customer is None:
         return fail(404, "Customer not found")
 
+    if _bad_quantity(items):
+        return fail(422, "Quantity must be 1 or more")
     is_prepaid = customer.customer_type == "prepaid"
     now = m.utcnow()
-    target = parse_date_only(body["deliveryDate"]) if truthy(body.get("deliveryDate")) else utc_today() + timedelta(days=1)
+    target = parse_date_only(body["deliveryDate"]) if truthy(body.get("deliveryDate")) else india_today() + timedelta(days=1)
 
     subtotal, tax_amount, lines = 0, 0, []
     for item in items:
@@ -454,11 +466,15 @@ def request_change(id: str, body: Body, db: DB, user: dict = perm("change_reques
         if variant is None or variant.product_id != existing.product_id:
             return fail(422, "Selected packaging does not belong to this product")
 
+    if "quantity" in body and whole_quantity(body["quantity"]) is None:
+        return fail(422, "Quantity must be 1 or more")
+
     _, earliest = get_earliest_effective_date(db)
+    promote_pending_if_due(db, existing, india_today())
     if "customDetails" in body:
         existing.custom_details = body["customDetails"] or None
     if "quantity" in body:
-        existing.pending_quantity = int(js_number(body["quantity"]))
+        existing.pending_quantity = whole_quantity(body["quantity"])
     if "variantId" in body:
         existing.pending_variant_id = variant_id or None
     if "frequency" in body:
@@ -471,6 +487,9 @@ def request_change(id: str, body: Body, db: DB, user: dict = perm("change_reques
     has_pending = any(k in body for k in ("quantity", "variantId", "frequency", "deliverySlotId", "deliveryModeId"))
     if has_pending:
         existing.change_effective_date = earliest
+        # Admin's change is never charged to the wallet, but it can replace one
+        # the customer had already paid for.
+        refund_pending_charge(db, existing, keep=extra_cost(db, existing, earliest))
     existing.updated_at = m.utcnow()
     db.commit()
     sub = _load(db, id)
@@ -495,11 +514,11 @@ def request_change(id: str, body: Body, db: DB, user: dict = perm("change_reques
 def pause(id: str, body: Body, db: DB, user: dict = perm("subscriptions", "update")):
     _, earliest = get_earliest_effective_date(db)
     sub = _load(db, id)
-    sub.status = "paused"
-    sub.paused_from = earliest
-    sub.paused_until = parse_date_only(body["pausedUntil"]) if truthy(body.get("pausedUntil")) else None
-    sub.updated_at = m.utcnow()
+    problem = start_pause(sub, earliest, parse_date_only(body["pausedUntil"]) if truthy(body.get("pausedUntil")) else None)
+    if problem:
+        return fail(422, problem)
     db.commit()
+    earliest = sub.paused_from or earliest
 
     log_activity(
         db,
@@ -519,11 +538,10 @@ def pause(id: str, body: Body, db: DB, user: dict = perm("subscriptions", "updat
 @guard("Server Error")
 def resume(id: str, db: DB, user: dict = perm("subscriptions", "update")):
     sub = _load(db, id)
-    sub.status = "active"
-    sub.paused_from = None
-    sub.paused_until = None
+    if sub.status not in ("paused", "inactive"):
+        return fail(422, "Only a subscription on hold or inactive can be resumed. For a cancelled one, create a new subscription.")
+    end_pause(sub, get_earliest_effective_date(db)[1], india_today())
     sub.inactivated_at = None
-    sub.updated_at = m.utcnow()
     db.commit()
 
     log_activity(
@@ -534,7 +552,7 @@ def resume(id: str, db: DB, user: dict = perm("subscriptions", "update")):
         message=f"Admin resumed {_product_name(sub)}.",
         customer_id=sub.customer_id,
         subscription_id=sub.id,
-        effective_date=utc_today(),
+        effective_date=sub.next_delivery_date,
         actor="admin",
     )
     return ok({"subscription": map_subscription_row(sub)})
@@ -545,7 +563,7 @@ def resume(id: str, db: DB, user: dict = perm("subscriptions", "update")):
 def set_inactive(id: str, db: DB, user: dict = perm("subscriptions", "update")):
     sub = _load(db, id)
     sub.status = "inactive"
-    sub.inactivated_at = utc_today()
+    sub.inactivated_at = india_today()
     sub.updated_at = m.utcnow()
     db.commit()
     return ok({"subscription": map_subscription_row(sub)})
@@ -556,13 +574,15 @@ def set_inactive(id: str, db: DB, user: dict = perm("subscriptions", "update")):
 def cancel(id: str, body: Body, db: DB, user: dict = perm("subscriptions", "update")):
     cancel_note = body.get("cancelNote")
     sub = _load(db, id)
+    promote_pending_if_due(db, sub, india_today())
+    refund_pending_charge(db, sub)
     sub.status = "cancelled"
     sub.next_delivery_date = None
     sub.paused_from = None
     sub.paused_until = None
     sub.cancel_reason_id = body.get("cancelReasonId") or None
     sub.cancel_note = cancel_note or None
-    sub.cancelled_at = utc_today()
+    sub.cancelled_at = india_today()
     sub.updated_at = m.utcnow()
     db.commit()
     db.expire(sub, ["cancel_reasons"])

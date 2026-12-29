@@ -7,7 +7,13 @@ from .. import models as m
 from ..core.dates import india_today, parse_date_only
 from ..core.deps import DB, Body
 from ..core.http import fail, guard, js_number, ok, query, respond, truthy
-from ..core.security import authenticate_delivery_boy, check_password, revoke_token, sign_delivery_boy_token
+from ..core.security import (
+    authenticate_delivery_boy,
+    check_password,
+    delivery_login_limiter,
+    revoke_token,
+    sign_delivery_boy_token,
+)
 from ..core.serialize import to_dict
 from ..services.daily_delivery import due_subscriptions, packet_size, save_delivery
 
@@ -21,10 +27,12 @@ def _profile(boy) -> dict:
 
 @router.post("/login")
 @guard()
-def login(body: Body, db: DB):
+def login(request: Request, body: Body, db: DB):
     phone, password = body.get("phone"), body.get("password")
     if not truthy(phone) or not truthy(password):
         return fail(400, "Phone and password are required")
+
+    delivery_login_limiter.check(request, str(phone))
 
     # Phone or username both work as the login id.
     boy = db.scalar(
@@ -34,10 +42,12 @@ def login(body: Body, db: DB):
         .limit(1)
     )
     if boy is None or not boy.is_active:
+        delivery_login_limiter.failed(request, str(phone))
         return fail(401, "Invalid credentials or inactive account")
     if not boy.password:
         return fail(401, "Password not set. Please contact admin.")
     if not check_password(str(password), boy.password):
+        delivery_login_limiter.failed(request, str(phone))
         return fail(401, "Invalid credentials")
 
     token = sign_delivery_boy_token(boy.id, boy.phone or "")

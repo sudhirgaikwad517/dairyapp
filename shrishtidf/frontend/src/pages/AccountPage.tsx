@@ -482,6 +482,12 @@ export function AccountPage() {
                   <li key={sub.id} className="rounded-xl border border-border p-3 text-sm">
                     <div className="font-semibold">{sub.productName} · {sub.sizeLabel}</div>
                     <div className="text-xs text-muted-foreground capitalize">{sub.frequency} · {sub.status}</div>
+                    {sub.status === "paused" && sub.pausedFrom && (
+                      <p className="text-xs text-primary mt-1">
+                        No deliveries from {formatDate(sub.pausedFrom)}
+                        {sub.pausedUntil ? ` to ${formatDate(sub.pausedUntil)}` : " until you resume"}.
+                      </p>
+                    )}
                     {sub.hasPendingChange && (
                       <p className="text-xs text-primary mt-1">
                         Quantity change to {sub.pendingQuantity} takes effect {sub.changeEffectiveDate ? formatDate(sub.changeEffectiveDate) : "soon"}.
@@ -513,7 +519,17 @@ export function AccountPage() {
                             className="text-xs font-semibold text-primary ml-1"
                             onClick={async () => {
                               setChangeSavingId(sub.id);
-                              const result = await requestSubscriptionChange(sub.id, { quantity: draftQty });
+                              let result = await requestSubscriptionChange(sub.id, { quantity: draftQty });
+                              if (result.confirmCharge) {
+                                if (!window.confirm(`${result.message} Continue?`)) {
+                                  setChangeSavingId(null);
+                                  return;
+                                }
+                                result = await requestSubscriptionChange(sub.id, {
+                                  quantity: draftQty,
+                                  confirmCharge: result.confirmCharge,
+                                });
+                              }
                               setChangeSavingId(null);
                               setChangeMessage((m) => ({
                                 ...m,
@@ -521,6 +537,7 @@ export function AccountPage() {
                                   ? `Saved — new quantity applies from ${result.effectiveFrom}.`
                                   : result.message || "Unable to save change.",
                               }));
+                              fetchWallet().then((w) => setWalletBalance(w?.balance ?? 0));
                               setSubscriptions(await fetchSubscriptions());
                             }}
                           >

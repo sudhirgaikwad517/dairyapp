@@ -6,11 +6,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import models as m
-from ..core.dates import js_date_to_date, local_today, utc_today
+from ..core.dates import india_today, js_date_to_date, local_today
 from ..core.http import ServiceError, js_number, js_round, truthy
 from . import razorpay
 from .activity_log import log_activity
 from .cart import get_cart_by_session
+from .wallet import lock_wallet, move_money
 
 
 def checkout_settings(db: Session) -> dict:
@@ -113,6 +114,8 @@ def quote(db: Session, session_id: str, pincode: str) -> dict:
 def place_order(db: Session, session_id: str, body: dict, customer) -> dict:
     pincode = re.sub(r"\D+", "", str(body.get("pincode") or ""))
     zone = validate_pincode(db, pincode)
+    # A double tap waits here, then finds the cart already emptied by the first one.
+    db.execute(select(m.carts.id).where(m.carts.session_id == session_id).with_for_update())
     cart = get_cart_by_session(db, session_id, zone["city"])
     if not cart["items"]:
         raise ServiceError("CART_EMPTY")
@@ -149,9 +152,8 @@ def place_order(db: Session, session_id: str, body: dict, customer) -> dict:
 
     customer_wallet = None
     if wallet_use > 0 and customer is not None:
-        customer_wallet = db.scalar(select(m.customer_wallets).where(m.customer_wallets.customer_id == customer.id))
-        balance = int(customer_wallet.balance) if customer_wallet else 0
-        if balance < wallet_use:
+        customer_wallet = lock_wallet(db, customer.id)
+        if int(customer_wallet.balance) < wallet_use:
             raise ServiceError("INSUFFICIENT_WALLET_BALANCE")
 
     if payment_method == "wallet" and wallet_use < total_amount:
@@ -168,7 +170,7 @@ def place_order(db: Session, session_id: str, body: dict, customer) -> dict:
     order_id = str(uuid.uuid4())
     invoice_number = f"SDF-{local_today().strftime('%Y%m%d')}-{order_id[:8].upper()}"
     delivery_date = (
-        js_date_to_date(body.get("deliveryDate")) if truthy(body.get("deliveryDate")) else utc_today() + timedelta(days=1)
+        js_date_to_date(body.get("deliveryDate")) if truthy(body.get("deliveryDate")) else india_today() + timedelta(days=1)
     )
 
     try:
@@ -204,7 +206,7 @@ def place_order(db: Session, session_id: str, body: dict, customer) -> dict:
             # Very basic batch assignment: the soonest-expiring batch with stock.
             batch_query = select(m.inventory_batches).where(
                 m.inventory_batches.product_id == line["productId"],
-                m.inventory_batches.expiry_date > utc_today(),
+                m.inventory_batches.expiry_date > india_today(),
                 m.inventory_batches.quantity > 0,
             )
             if line["variantId"]:
@@ -235,21 +237,8 @@ def place_order(db: Session, session_id: str, body: dict, customer) -> dict:
         if cart["id"]:
             db.execute(delete(m.cart_items).where(m.cart_items.cart_id == cart["id"]))
 
-        if wallet_use > 0 and customer is not None:
-            current_balance = int(customer_wallet.balance) if customer_wallet else 0
-            customer_wallet.balance = current_balance - wallet_use
-            customer_wallet.updated_at = now
-            db.add(m.wallet_transactions(
-                id=str(uuid.uuid4()),
-                customer_id=customer.id,
-                type="debit",
-                amount=wallet_use,
-                balance_after=current_balance - wallet_use,
-                reference_type="order",
-                reference_id=order_id,
-                created_at=now,
-                updated_at=now,
-            ))
+        if customer_wallet is not None:
+            move_money(db, customer_wallet, -int(wallet_use), reference_type="order", reference_id=order_id)
 
         if customer is not None:
             customer.orders_count = m.customers.orders_count + 1

@@ -1,7 +1,9 @@
 FROM python:3.12-slim
 
+# TZ: "today", the cut-off time and invoice dates are India's, not the server's UTC.
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    TZ=Asia/Kolkata
 
 WORKDIR /app
 

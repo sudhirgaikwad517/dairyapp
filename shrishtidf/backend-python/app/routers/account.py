@@ -5,13 +5,14 @@ import uuid
 from datetime import timedelta
 
 from fastapi import APIRouter, Request
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from .. import models as m
 from ..core.dates import (
     format_date_only,
     js_date,
+    india_today,
     js_date_to_date,
     local_today,
     parse_date_only,
@@ -34,14 +35,21 @@ from ..services import razorpay
 from ..services.activity_log import log_activity
 from ..services.cutoff import get_earliest_effective_date
 from ..services.subscription_lifecycle import (
+    CHANGE_CHARGE_PENDING,
     SUBSCRIPTION_FREQUENCIES,
     add_frequency_days,
     day_wise_input,
+    end_pause,
+    is_paused_on,
     parse_day_wise_days,
+    promote_pending_if_due,
+    start_pause,
     serialize_day_wise_days,
 )
+from ..services.subscription_change import extra_cost, pending_charge, refund_pending_charge, whole_quantity
 from ..services.subscription_pricing import QuoteFailure, compute_subscription_quote
 from ..services.city_pricing import DEFAULT_CITY, clean_city, customer_city, priced_variant
+from ..services.wallet import lock_wallet, move_money
 
 router = APIRouter()
 
@@ -74,7 +82,11 @@ def _wallet_balance(db: Session, customer_id: str) -> int:
 def _own_subscription(db: Session, sub_id: str, customer_id: str) -> "m.subscriptions":
     """Prisma's `update({ where: { id, customer_id } })` threw when nothing
     matched, which the handlers turned into a 500."""
-    sub = db.scalar(select(m.subscriptions).where(m.subscriptions.id == sub_id, m.subscriptions.customer_id == customer_id))
+    sub = db.scalar(
+        select(m.subscriptions)
+        .where(m.subscriptions.id == sub_id, m.subscriptions.customer_id == customer_id)
+        .with_for_update()
+    )
     if sub is None:
         raise LookupError("Subscription not found")
     return sub
@@ -181,7 +193,8 @@ def subscriptions_store(request: Request, body: Body, db: DB):
 
     if q.is_prepaid and q.total_cost > 0:
         if payment_method == "wallet":
-            balance = _wallet_balance(db, customer.id)
+            wallet = lock_wallet(db, customer.id)
+            balance = int(wallet.balance)
             if balance < q.total_cost:
                 return fail(
                     422,
@@ -238,22 +251,10 @@ def subscriptions_store(request: Request, body: Body, db: DB):
     plan_note = f"{q.product.name} × {q.quantity} for {q.occurrences} deliveries"
     if q.is_prepaid and q.total_cost > 0 and payment_method == "wallet":
         # Prepaid via wallet: charge the whole plan now.
-        wallet = db.scalar(select(m.customer_wallets).where(m.customer_wallets.customer_id == customer.id))
-        new_balance = int(wallet.balance if wallet else 0) - q.total_cost
-        wallet.balance = new_balance
-        wallet.updated_at = now
-        db.add(m.wallet_transactions(
-            id=str(uuid.uuid4()),
-            customer_id=customer.id,
-            type="debit",
-            amount=q.total_cost,
-            balance_after=new_balance,
-            reference_type="subscription_prepaid",
-            reference_id=sub.id,
-            notes=f"Prepaid subscription: {plan_note}",
-            created_at=now,
-            updated_at=now,
-        ))
+        move_money(
+            db, wallet, -q.total_cost,
+            reference_type="subscription_prepaid", reference_id=sub.id, notes=f"Prepaid subscription: {plan_note}",
+        )
     elif q.is_prepaid and q.total_cost > 0 and payment_reference_id:
         # Keep a record of the Razorpay payment even though it never touched
         # the wallet balance, so reuse is caught and the history shows it.
@@ -298,15 +299,22 @@ def subscriptions_store(request: Request, body: Body, db: DB):
 def subscriptions_change_request(id: str, request: Request, body: Body, db: DB):
     """Lets a customer change the quantity, packaging (variant) or frequency of a
     plan themselves — the same cutoff-aware pending-change mechanism as the
-    admin Change Request, so an already-locked-in delivery is never altered."""
+    admin Change Request, so an already-locked-in delivery is never altered.
+
+    A prepaid plan that gets dearer is charged to the wallet: the first call
+    answers CONFIRM_CHARGE with the amount, and sending that amount back as
+    `confirmCharge` makes the change."""
     customer = current_customer(db, request)
-    existing = db.get(m.subscriptions, id)
-    if existing is None or existing.customer_id != customer.id:
+    try:
+        existing = _own_subscription(db, id, customer.id)
+    except LookupError:
         return fail(404, "Subscription not found")
     if existing.status == "cancelled":
         return fail(422, "A cancelled subscription cannot be changed")
 
-    quantity = body.get("quantity")
+    quantity = whole_quantity(body.get("quantity"))
+    if "quantity" in body and quantity is None:
+        return fail(422, "Please choose a quantity of 1 or more", "INVALID_QUANTITY")
     variant_id = body.get("variantId")
     frequency = body.get("frequency")
     if truthy(variant_id):
@@ -327,8 +335,9 @@ def subscriptions_change_request(id: str, request: Request, body: Body, db: DB):
         return fail(422, "Nothing to change")
 
     _, earliest = get_earliest_effective_date(db)
+    promote_pending_if_due(db, existing, india_today())
     if "quantity" in body:
-        existing.pending_quantity = int(js_number(quantity))
+        existing.pending_quantity = quantity
     if "variantId" in body:
         existing.pending_variant_id = variant_id or None
     if "frequency" in body:
@@ -338,6 +347,41 @@ def subscriptions_change_request(id: str, request: Request, body: Body, db: DB):
         )
     existing.change_effective_date = earliest
     existing.updated_at = m.utcnow()
+
+    charged = 0
+    if customer.customer_type == "prepaid":
+        extra = extra_cost(db, existing, earliest)
+        if extra > 0 and existing.expires_at is None:
+            return fail(
+                422,
+                "Your plan has no end date, so we can't work out the extra amount here. Please contact us to increase it.",
+                "CONTACT_TO_INCREASE",
+            )
+        charged = max(0, extra) - pending_charge(db, existing)
+        if charged > 0:
+            wallet = lock_wallet(db, customer.id)
+            balance = int(wallet.balance)
+            amounts = {"amount": charged, "walletBalance": balance}
+            if balance < charged:
+                return fail(
+                    422,
+                    f"This change costs ₹{charged} more for the rest of your plan, but your wallet has ₹{balance}. Please add money first.",
+                    "INSUFFICIENT_WALLET_BALANCE",
+                    amounts,
+                )
+            if body.get("confirmCharge") != charged:
+                return fail(
+                    409,
+                    f"This change costs ₹{charged} more for the rest of your plan. It will be taken from your wallet (₹{balance}).",
+                    "CONFIRM_CHARGE",
+                    amounts,
+                )
+            move_money(
+                db, wallet, -charged, reference_type=CHANGE_CHARGE_PENDING, reference_id=existing.id,
+                notes=f"Subscription change from {format_date_only(earliest)}",
+            )
+        else:
+            refund_pending_charge(db, existing, keep=extra)
     db.commit()
 
     log_activity(
@@ -350,7 +394,7 @@ def subscriptions_change_request(id: str, request: Request, body: Body, db: DB):
         subscription_id=id,
         effective_date=earliest,
     )
-    return ok({"subscription": existing, "effectiveFrom": format_date_only(earliest)})
+    return ok({"subscription": existing, "effectiveFrom": format_date_only(earliest), "charged": charged})
 
 
 @router.post("/subscriptions/{id}/pause")
@@ -367,12 +411,14 @@ def subscriptions_pause(id: str, request: Request, body: Body, db: DB):
         raise ValueError("Invalid pausedFrom")
     effective_from = max(requested_from, earliest)
 
+    until_date = js_date_to_date(body.get("pausedUntil")) if truthy(body.get("pausedUntil")) else None
+
     sub = _own_subscription(db, id, customer.id)
-    sub.status = "paused"
-    sub.paused_from = effective_from
-    sub.paused_until = js_date_to_date(body.get("pausedUntil")) if truthy(body.get("pausedUntil")) else None
-    sub.updated_at = m.utcnow()
+    problem = start_pause(sub, effective_from, until_date)
+    if problem:
+        return fail(422, problem)
     db.commit()
+    effective_from = sub.paused_from or effective_from
 
     until = f" until {format_date_only(sub.paused_until)}" if sub.paused_until else ""
     log_activity(
@@ -393,10 +439,9 @@ def subscriptions_pause(id: str, request: Request, body: Body, db: DB):
 def subscriptions_resume(id: str, request: Request, db: DB):
     customer = current_customer(db, request)
     sub = _own_subscription(db, id, customer.id)
-    sub.status = "active"
-    sub.paused_from = None
-    sub.paused_until = None
-    sub.updated_at = m.utcnow()
+    if sub.status != "paused":
+        return fail(422, "Only a paused subscription can be resumed.", "NOT_PAUSED")
+    end_pause(sub, get_earliest_effective_date(db)[1], india_today())
     db.commit()
 
     log_activity(
@@ -404,10 +449,10 @@ def subscriptions_resume(id: str, request: Request, db: DB):
         type="subscription",
         subtype="resume",
         title="Subscribe Resumed Request",
-        message=f"{_display_name(customer)}, resume request received. Plan will be resumed immediately.",
+        message=f"{_display_name(customer)}, resume request received. Next delivery {format_date_only(sub.next_delivery_date) if sub.next_delivery_date else 'not scheduled'}.",
         customer_id=customer.id,
         subscription_id=sub.id,
-        effective_date=m.utcnow().date(),
+        effective_date=sub.next_delivery_date,
     )
     return ok({"subscription": sub})
 
@@ -427,7 +472,10 @@ def subscriptions_upcoming(request: Request, db: DB):
 
     subs = db.scalars(
         select(m.subscriptions)
-        .where(m.subscriptions.customer_id == customer.id, m.subscriptions.status == "active")
+        .where(
+            m.subscriptions.customer_id == customer.id,
+            or_(m.subscriptions.status == "active", (m.subscriptions.status == "paused") & m.subscriptions.paused_from.is_not(None)),
+        )
         .options(selectinload(m.subscriptions.products), selectinload(m.subscriptions.product_variants))
     ).all()
 
@@ -447,14 +495,15 @@ def subscriptions_upcoming(request: Request, db: DB):
         while cursor <= range_end and guard_count < 2000:
             if sub.expires_at and cursor > sub.expires_at:
                 break
-            by_date.setdefault(format_date_only(cursor), []).append({
-                "subscriptionId": sub.id,
-                "productId": sub.product_id,
-                "productName": sub.products.name,
-                "imageUrl": sub.products.image_url,
-                "size": (sub.product_variants.size_label if sub.product_variants else None) or sub.products.size,
-                "quantity": sub.quantity,
-            })
+            if not is_paused_on(sub, cursor):
+                by_date.setdefault(format_date_only(cursor), []).append({
+                    "subscriptionId": sub.id,
+                    "productId": sub.product_id,
+                    "productName": sub.products.name,
+                    "imageUrl": sub.products.image_url,
+                    "size": (sub.product_variants.size_label if sub.product_variants else None) or sub.products.size,
+                    "quantity": sub.quantity,
+                })
             cursor = add_frequency_days(cursor, sub.frequency, day_wise)
             guard_count += 1
 
@@ -467,7 +516,7 @@ def subscriptions_history(request: Request, db: DB):
     """"Order History" tab — actual marked deliveries, most recent first."""
     customer = current_customer(db, request)
     to_param, from_param = query(request, "to"), query(request, "from")
-    to_date = parse_date_only(to_param) if to_param else m.utcnow().date()
+    to_date = parse_date_only(to_param) if to_param else india_today()
     from_date = parse_date_only(from_param) if from_param else to_date - timedelta(days=29)
 
     records = db.scalars(
@@ -503,6 +552,8 @@ def subscriptions_cancel(id: str, request: Request, body: Body, db: DB):
     cancel_reason_id = body.get("cancelReasonId")
 
     sub = _own_subscription(db, id, customer.id)
+    promote_pending_if_due(db, sub, india_today())
+    refund_pending_charge(db, sub)
     sub.status = "cancelled"
     sub.next_delivery_date = None
     sub.paused_from = None

@@ -23,6 +23,7 @@ export type SubscriptionItem = {
   quantity: number;
   status: string;
   nextDeliveryDate: string | null;
+  pausedFrom?: string | null;
   pausedUntil: string | null;
   walletAutoDebit: boolean;
   hasPendingChange?: boolean;
@@ -101,15 +102,25 @@ export async function cancelSubscription(id: string): Promise<boolean> {
 
 export async function requestSubscriptionChange(
   id: string,
-  changes: { quantity?: number; variantId?: string; frequency?: string }
-): Promise<{ ok: boolean; effectiveFrom?: string; message?: string }> {
+  changes: { quantity?: number; variantId?: string; frequency?: string; confirmCharge?: number }
+): Promise<{ ok: boolean; effectiveFrom?: string; message?: string; confirmCharge?: number }> {
   const res = await fetch(API_ROUTES.subscriptionChangeRequest(id), {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     ...fetchOptions,
     body: JSON.stringify(changes),
   });
-  const json = (await res.json()) as ApiResponse<{ effectiveFrom: string }>;
-  if (json.success) return { ok: true, effectiveFrom: json.data.effectiveFrom };
-  return { ok: false, message: json.error?.message };
+  const json = (await res.json()) as {
+    success: boolean;
+    message?: string;
+    errorCode?: string;
+    data?: { effectiveFrom?: string; amount?: number };
+  };
+  if (json.success) return { ok: true, effectiveFrom: json.data?.effectiveFrom };
+  return {
+    ok: false,
+    message: json.message,
+    // Prepaid and dearer: the customer has to agree to this amount first.
+    confirmCharge: json.errorCode === "CONFIRM_CHARGE" ? json.data?.amount : undefined,
+  };
 }

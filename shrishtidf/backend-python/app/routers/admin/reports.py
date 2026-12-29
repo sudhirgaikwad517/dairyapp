@@ -11,7 +11,7 @@ from ...core.dates import format_date_only, format_timestamp_date, india_today, 
 from ...core.deps import DB
 from ...core.http import guard, ok, query
 from ...services.daily_delivery import due_subscriptions, packet_size
-from ...services.subscription_lifecycle import promote_pending_if_due, skip_vacation_days
+from ...services.subscription_lifecycle import delivers_on, promote_pending_if_due, skip_vacation_days
 from .common import csv_response, paginate, perm, total_pages
 
 router = APIRouter()
@@ -509,7 +509,7 @@ def _planner_rows(request: Request, db) -> list[dict]:
 
     candidates = db.scalars(
         select(m.subscriptions)
-        .where(m.subscriptions.status == "active", m.subscriptions.next_delivery_date <= target, in_scope)
+        .where(delivers_on(target), m.subscriptions.next_delivery_date <= target, in_scope)
         .options(*options)
     ).all()
     resolved = []

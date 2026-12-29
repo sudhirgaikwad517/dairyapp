@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import and_, or_, select
 
 from .. import models as m
-from ..core.dates import format_date_only, parse_date_only, utc_today
+from ..core.dates import format_date_only, india_today, parse_date_only
 from ..core.deps import DB, Body
 from ..core.http import fail, fail_nested, guard, js_number, ok, query, truthy
 from ..services import product as product_service
@@ -119,7 +119,7 @@ def leads_create(body: Body, db: DB):
 @router.get("/banners")
 @guard(nested=True)
 def banners(db: DB):
-    today = utc_today()
+    today = india_today()
     date_filter = or_(
         and_(m.app_banners.from_date.is_(None), m.app_banners.to_date.is_(None)),
         and_(m.app_banners.from_date <= today, m.app_banners.to_date.is_(None)),
@@ -211,7 +211,7 @@ def content_pages_show(slug: str, db: DB):
 @guard()
 def coupons_index(db: DB):
     """"All Coupons" screen — active coupons whose validity window covers today."""
-    today = utc_today()
+    today = india_today()
     rows = db.scalars(
         select(m.coupons)
         .where(
