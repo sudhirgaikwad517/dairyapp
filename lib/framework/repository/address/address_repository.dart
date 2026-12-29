@@ -31,6 +31,16 @@ class AddressRepository {
     }
   }
 
+  /// Cities we deliver to. Falls back to the two we started with when offline.
+  Future<List<String>> getCities() async {
+    try {
+      final response = await _dio.get(ApiEndpoints.cities);
+      final list = (response.data['data'] as List).map((e) => e.toString()).toList();
+      if (list.isNotEmpty) return list;
+    } catch (_) {}
+    return const ['Mumbai', 'Pune'];
+  }
+
   Future<AddressModel?> createAddress(AddressModel address, {bool makeDefault = false}) async {
     try {
       final response = await _dio.post(ApiEndpoints.addresses, data: {

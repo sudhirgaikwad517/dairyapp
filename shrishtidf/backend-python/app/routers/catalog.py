@@ -10,7 +10,7 @@ from ..core.deps import DB, Body
 from ..core.http import fail, fail_nested, guard, js_number, ok, query, truthy
 from ..services import product as product_service
 from ..services.activity_log import log_activity
-from ..services.city_pricing import city_for_session
+from ..services.city_pricing import city_for_session, served_cities
 from ..services.cutoff import get_earliest_effective_date
 
 router = APIRouter()
@@ -50,6 +50,13 @@ def products_show(id: str, request: Request, db: DB):
     if product is None:
         return fail(404, "Product not found", "NOT_FOUND")
     return ok(product, headers=CITY_CACHE)
+
+
+@router.get("/cities")
+@guard()
+def cities_index(db: DB):
+    """Choices for every "City" dropdown (app, website, admin)."""
+    return ok(served_cities(db))
 
 
 @router.get("/categories")

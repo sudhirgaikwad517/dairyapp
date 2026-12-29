@@ -7,6 +7,7 @@ import { PageHero } from "@/components/layout/PageHero";
 import { SiteShell } from "@/components/layout/SiteShell";
 import { Button } from "@/components/ui/button";
 import { useCustomerAuth } from "@/context/customer-auth-context";
+import { fetchCities } from "@/lib/api/content";
 import { updateCustomerProfile, type CustomerProfile, type CustomerProfileInput } from "@/lib/api/auth";
 import {
   cancelSubscription,
@@ -76,12 +77,17 @@ export function AccountPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [cities, setCities] = useState(["Mumbai", "Pune"]);
   const [walletBalance, setWalletBalance] = useState(0);
   const [subscriptions, setSubscriptions] = useState<SubscriptionItem[]>([]);
   const [walletLoading, setWalletLoading] = useState(false);
   const [changeQtyDrafts, setChangeQtyDrafts] = useState<Record<string, number>>({});
   const [changeSavingId, setChangeSavingId] = useState<string | null>(null);
   const [changeMessage, setChangeMessage] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    fetchCities().then((list) => list.length > 0 && setCities(list));
+  }, []);
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -102,6 +108,10 @@ export function AccountPage() {
   if (!isLoggedIn || !customer) {
     return <Navigate to="/login" replace />;
   }
+
+  // "Pune " or "pune" saved earlier selects "Pune"; a city we don't serve stays visible as it is.
+  const savedCity = (form.city ?? "").trim();
+  const city = cities.find((c) => c.toLowerCase() === savedCity.toLowerCase()) ?? savedCity;
 
   const startEdit = () => {
     setForm(profileToForm(customer));
@@ -126,7 +136,7 @@ export function AccountPage() {
       societyName: form.societyName?.trim(),
       streetName: form.streetName?.trim(),
       landmark: form.landmark?.trim(),
-      city: form.city?.trim(),
+      city,
       state: form.state?.trim(),
       pincode: form.pincode?.trim(),
     });
@@ -274,12 +284,21 @@ export function AccountPage() {
                     <label htmlFor="account-city" className="block text-sm font-semibold mb-2">
                       City
                     </label>
-                    <input
+                    <select
                       id="account-city"
-                      value={form.city ?? ""}
+                      value={city}
                       onChange={(e) => updateField("city", e.target.value)}
-                      className={inputClass}
-                    />
+                      className={`${inputClass} bg-white`}
+                      required
+                    >
+                      <option value="">Select city</option>
+                      {city && !cities.includes(city) && <option value={city}>{city}</option>}
+                      {cities.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div>
                     <label htmlFor="account-state" className="block text-sm font-semibold mb-2">

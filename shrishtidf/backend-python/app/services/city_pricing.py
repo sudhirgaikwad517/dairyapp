@@ -21,6 +21,28 @@ def normalize_city(value) -> str | None:
     return text or None
 
 
+def served_cities(db: Session) -> list[str]:
+    """The cities a customer can pick: every city that has its own prices or a
+    delivery zone. Adding either one adds the city to all the dropdowns."""
+    names: dict[str, str] = {}
+    for column in (m.product_variants.city, m.delivery_zones.city):
+        for value in db.scalars(select(column).where(column.is_not(None)).distinct().order_by(column)):
+            key = normalize_city(value)
+            if key:
+                names.setdefault(key, " ".join(value.split()))
+    names.setdefault(normalize_city(DEFAULT_CITY), DEFAULT_CITY)
+    return sorted(names.values())
+
+
+def clean_city(db: Session, value) -> str | None:
+    """City text as it should be stored: no stray spaces, and a served city in
+    its own spelling (" pune " -> "Pune"). Other cities are kept as typed."""
+    key = normalize_city(value)
+    if key is None:
+        return None
+    return next((c for c in served_cities(db) if normalize_city(c) == key), " ".join(str(value).split()))
+
+
 def city_matches(variant_city, city) -> bool:
     """A city-less variant is sold everywhere. A city-specific one matches when
     the customer's city names it ("Navi Mumbai" is served Mumbai prices)."""

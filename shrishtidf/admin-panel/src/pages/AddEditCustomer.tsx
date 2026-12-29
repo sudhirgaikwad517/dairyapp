@@ -53,6 +53,11 @@ export default function AddEditCustomer() {
     queryFn: async () => (await api.get('/admin/delivery-modes', { params: { activeOnly: 'true' } })).data.data
   });
 
+  const { data: cities = ['Mumbai', 'Pune'] } = useQuery<string[]>({
+    queryKey: ['cities'],
+    queryFn: async () => (await api.get('/admin/cities')).data.data
+  });
+
   const { data: customerDetail, isLoading } = useQuery({
     queryKey: ['customer', id],
     queryFn: async () => (await api.get(`/admin/customers/${id}`)).data.data,
@@ -90,6 +95,10 @@ export default function AddEditCustomer() {
       setInitialDeliveryBoyId(c.delivery_boy_id || '');
     }
   }, [customerDetail]);
+
+  // "Pune " or "pune" saved earlier selects "Pune"; a city we don't serve stays visible as it is.
+  const savedCity = form.city.trim();
+  const city = cities.find((c) => c.toLowerCase() === savedCity.toLowerCase()) ?? savedCity;
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const value = e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value;
@@ -130,7 +139,7 @@ export default function AddEditCustomer() {
         landmark: form.landmark || undefined,
         area: form.area || undefined,
         state: form.state || undefined,
-        city: form.city || undefined,
+        city: city || undefined,
         pincode: form.pincode || undefined,
         deliveryMode: form.deliveryMode,
         hubId: form.hubId || null,
@@ -243,8 +252,12 @@ export default function AddEditCustomer() {
             <Field label="State">
               <Input value={form.state} onChange={set('state')} />
             </Field>
-            <Field label="City">
-              <Input value={form.city} onChange={set('city')} placeholder="e.g. Pune" />
+            <Field label="City" required>
+              <Select aria-label="City" value={city} onChange={set('city')} required>
+                <option value="">Select city</option>
+                {city && !cities.includes(city) && <option value={city}>{city}</option>}
+                {cities.map((c) => <option key={c} value={c}>{c}</option>)}
+              </Select>
             </Field>
             <Field label="Pincode">
               <Input value={form.pincode} onChange={set('pincode')} maxLength={6} />

@@ -19,6 +19,7 @@ from ..config import IS_PRODUCTION
 from ..core.http import ServiceError
 from ..core.security import check_password, hash_password
 from .activity_log import log_activity
+from .city_pricing import clean_city
 from .customer_code import next_customer_code
 
 OTP_TTL_SECONDS = 300
@@ -202,6 +203,8 @@ def update_profile(db: Session, customer: "m.customers", body: dict) -> dict:
             data[column] = None
         elif field == "password":
             data[column] = hash_password(value)
+        elif field == "city":
+            data[column] = clean_city(db, value)
         else:
             data[column] = value.strip() if isinstance(value, str) else value
 

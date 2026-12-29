@@ -11,6 +11,7 @@ final addressProvider = ChangeNotifierProvider((ref) => AddressController()..loa
 /// a different one from the list.
 class AddressController extends ChangeNotifier {
   List<AddressModel> _addresses = [];
+  List<String> _cities = const ['Mumbai', 'Pune'];
   bool _isLoading = false;
   String? _error;
 
@@ -20,6 +21,14 @@ class AddressController extends ChangeNotifier {
   String? get error => _error;
 
   List<AddressModel> get addresses => _addresses;
+
+  /// Choices for the "City" dropdown.
+  List<String> get cities => _cities;
+
+  Future<void> loadCities() async {
+    _cities = await _repository.getCities();
+    notifyListeners();
+  }
 
   AddressModel? get selectedAddress {
     if (_addresses.isEmpty) return null;

@@ -49,6 +49,16 @@ export async function fetchSiteContent(): Promise<SiteContentDto | null> {
   }
 }
 
+export async function fetchCities(): Promise<string[]> {
+  try {
+    const res = await fetch(API_ROUTES.cities);
+    const json = (await res.json()) as ApiResponse<string[]>;
+    return json.success ? json.data : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function submitLead(input: LeadInput): Promise<{ ok: boolean; message?: string }> {
   try {
     const res = await fetch(API_ROUTES.leads, {

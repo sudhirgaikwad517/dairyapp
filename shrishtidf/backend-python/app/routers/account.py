@@ -41,7 +41,7 @@ from ..services.subscription_lifecycle import (
     serialize_day_wise_days,
 )
 from ..services.subscription_pricing import QuoteFailure, compute_subscription_quote
-from ..services.city_pricing import DEFAULT_CITY, customer_city, priced_variant
+from ..services.city_pricing import DEFAULT_CITY, clean_city, customer_city, priced_variant
 
 router = APIRouter()
 
@@ -964,7 +964,7 @@ def addresses_create(request: Request, body: Body, db: DB):
         society_name=body.get("societyName") or None,
         street_name=body.get("streetName") or None,
         landmark=body.get("landmark") or None,
-        city=body.get("city") or None,
+        city=clean_city(db, body.get("city")),
         state=body.get("state") or None,
         pincode=clean_pincode,
         is_default=make_default,
@@ -995,7 +995,7 @@ def addresses_update(id: str, request: Request, body: Body, db: DB):
         ("landmark", "landmark"), ("city", "city"), ("state", "state"),
     ):
         if key in body:
-            setattr(address, column, body[key] or None)
+            setattr(address, column, clean_city(db, body[key]) if key == "city" else body[key] or None)
     address.updated_at = m.utcnow()
 
     if address.is_default:

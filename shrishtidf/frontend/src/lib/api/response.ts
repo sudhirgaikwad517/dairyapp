@@ -31,6 +31,7 @@ export const API_ROUTES = {
   health: "/api/v1/health",
   products: "/api/v1/products",
   productById: (id: string) => `/api/v1/products/${id}`,
+  cities: "/api/v1/cities",
   categories: "/api/v1/categories",
   categoryById: (id: string) => `/api/v1/categories/${id}`,
   contact: "/api/v1/contact",

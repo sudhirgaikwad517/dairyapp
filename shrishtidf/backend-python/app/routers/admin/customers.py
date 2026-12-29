@@ -11,6 +11,7 @@ from ...core.deps import DB, Body
 from ...core.http import fail, fail_nested, guard, js_number, ok, query, truthy
 from ...core.serialize import to_dict
 from ...services.activity_log import log_activity
+from ...services.city_pricing import clean_city, served_cities
 from ...services.customer_code import next_customer_code
 from .common import csv_response, paginate, perm, total_pages
 
@@ -165,7 +166,7 @@ def update_customer(id: str, body: Body, db: DB, user: dict = perm("customers", 
     }
     for key, column in nullable.items():
         if key in b:
-            setattr(customer, column, b[key] or None)
+            setattr(customer, column, clean_city(db, b[key]) if key == "city" else b[key] or None)
     if "dateOfBirth" in b:
         customer.date_of_birth = js_date_to_date(b["dateOfBirth"]) if truthy(b["dateOfBirth"]) else None
     if "deliveryMode" in b:
@@ -202,6 +203,12 @@ def update_customer(id: str, body: Body, db: DB, user: dict = perm("customers", 
     db.commit()
     db.refresh(customer)
     return ok({"customer": customer})
+
+
+@router.get("/cities")
+@guard("Server Error")
+def cities(db: DB, user: dict = perm("customers", "view")):
+    return ok(served_cities(db))
 
 
 @router.get("/customers")
@@ -314,7 +321,7 @@ def create_customer(body: Body, db: DB, user: dict = perm("customers", "create")
         landmark=b.get("landmark") or None,
         area=b.get("area") or None,
         state=b.get("state") or "Maharashtra",
-        city=b.get("city") or None,
+        city=clean_city(db, b.get("city")),
         pincode=b.get("pincode") or None,
         address=address or None,
         delivery_mode=b.get("deliveryMode") or "Ring the Bell",

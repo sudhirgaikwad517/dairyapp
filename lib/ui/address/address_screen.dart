@@ -22,7 +22,10 @@ class _AddressScreenConsumerState extends ConsumerState<AddressScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(addressProvider).loadAddress());
+    Future.microtask(() {
+      ref.read(addressProvider).loadAddress();
+      ref.read(addressProvider).loadCities();
+    });
   }
 
   @override
@@ -195,6 +198,7 @@ class _AddressScreenConsumerState extends ConsumerState<AddressScreen> {
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => _AddressFormSheet(
         existing: existing,
+        cities: ref.read(addressProvider).cities,
         onSave: (address) async {
           final saved = await ref.read(addressProvider).saveAddress(address, editId: existing?.id);
           if (!sheetContext.mounted) return saved;
@@ -217,9 +221,10 @@ class _AddressScreenConsumerState extends ConsumerState<AddressScreen> {
 
 class _AddressFormSheet extends StatefulWidget {
   final AddressModel? existing;
+  final List<String> cities;
   final Future<bool> Function(AddressModel address) onSave;
 
-  const _AddressFormSheet({required this.existing, required this.onSave});
+  const _AddressFormSheet({required this.existing, required this.cities, required this.onSave});
 
   @override
   State<_AddressFormSheet> createState() => _AddressFormSheetState();
@@ -232,7 +237,7 @@ class _AddressFormSheetState extends State<_AddressFormSheet> {
   late final TextEditingController _societyController;
   late final TextEditingController _streetController;
   late final TextEditingController _landmarkController;
-  late final TextEditingController _cityController;
+  String? _city;
   late final TextEditingController _stateController;
   late final TextEditingController _pincodeController;
   bool _saving = false;
@@ -246,9 +251,16 @@ class _AddressFormSheetState extends State<_AddressFormSheet> {
     _societyController = TextEditingController(text: existing?.societyName ?? '');
     _streetController = TextEditingController(text: existing?.streetName ?? '');
     _landmarkController = TextEditingController(text: existing?.landmark ?? '');
-    _cityController = TextEditingController(text: existing?.city ?? '');
+    _city = _initialCity(existing?.city ?? '');
     _stateController = TextEditingController(text: existing?.state ?? '');
     _pincodeController = TextEditingController(text: existing?.pincode ?? '');
+  }
+
+  /// "Pune " or "pune" saved earlier selects "Pune"; a city we don't serve stays as it is.
+  String? _initialCity(String saved) {
+    final text = saved.trim();
+    if (text.isEmpty) return null;
+    return widget.cities.firstWhere((c) => c.toLowerCase() == text.toLowerCase(), orElse: () => text);
   }
 
   @override
@@ -258,7 +270,6 @@ class _AddressFormSheetState extends State<_AddressFormSheet> {
     _societyController.dispose();
     _streetController.dispose();
     _landmarkController.dispose();
-    _cityController.dispose();
     _stateController.dispose();
     _pincodeController.dispose();
     super.dispose();
@@ -274,7 +285,7 @@ class _AddressFormSheetState extends State<_AddressFormSheet> {
         societyName: _societyController.text.trim(),
         streetName: _streetController.text.trim(),
         landmark: _landmarkController.text.trim(),
-        city: _cityController.text.trim(),
+        city: _city ?? '',
         state: _stateController.text.trim(),
         pincode: _pincodeController.text.trim(),
       ),
@@ -317,7 +328,7 @@ class _AddressFormSheetState extends State<_AddressFormSheet> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Expanded(child: _field(_cityController, "City", required: true)),
+                    Expanded(child: _cityField()),
                     const SizedBox(width: 12),
                     Expanded(child: _field(_stateController, "State")),
                   ],
@@ -352,6 +363,34 @@ class _AddressFormSheetState extends State<_AddressFormSheet> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _cityField() {
+    final options = [
+      if (_city != null && !widget.cities.contains(_city)) _city!,
+      ...widget.cities,
+    ];
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: color),
+        );
+    return DropdownButtonFormField<String>(
+      initialValue: _city,
+      isExpanded: true,
+      hint: Text("City *", style: TextStyles.regular.copyWith(fontSize: 14, color: AppColors.clrGrey)),
+      icon: const Icon(Icons.keyboard_arrow_down_rounded),
+      decoration: InputDecoration(
+        filled: true,
+        fillColor: AppColors.clrWhiteFFFFFF,
+        contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
+        enabledBorder: border(AppColors.clrGrey),
+        focusedBorder: border(AppColors.clr6156F1),
+        border: border(AppColors.clrGrey),
+      ),
+      items: [for (final c in options) DropdownMenuItem(value: c, child: Text(c, style: TextStyles.medium.copyWith(fontSize: 16)))],
+      onChanged: (value) => setState(() => _city = value),
+      validator: (value) => value == null ? 'City is required' : null,
     );
   }
 

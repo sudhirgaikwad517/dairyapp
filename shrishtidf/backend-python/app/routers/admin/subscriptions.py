@@ -17,6 +17,7 @@ from ...core.dates import (
 from ...core.deps import DB, Body
 from ...core.http import fail, guard, js_number, js_round, ok, query, truthy
 from ...services.activity_log import log_activity
+from ...services.city_pricing import DEFAULT_CITY, city_matches, customer_city
 from ...services.cutoff import get_earliest_effective_date
 from ...services.subscription_lifecycle import (
     SUBSCRIPTION_FREQUENCIES,
@@ -189,7 +190,8 @@ def catalog_for_customer(customer_id: str, request: Request, db: DB, user: dict 
     ).all()
 
     rate_field = "subscription" if mode == "subscribe" else "buy_once"
-    customer_city = (customer.city or "").lower()
+    # Same city rule as the app and checkout: PIN code first, spaces and case ignored.
+    city = customer_city(db, customer) or DEFAULT_CITY
     mapped = []
     for c in categories:
         products = []
@@ -203,7 +205,7 @@ def catalog_for_customer(customer_id: str, request: Request, db: DB, user: dict 
                     "isDefault": v.is_default,
                 }
                 for v in sorted(p.product_variants, key=lambda v: v.sort_order)
-                if not v.out_of_stock and (not v.city or v.city.lower() == customer_city)
+                if not v.out_of_stock and city_matches(v.city, city)
             ]
             if variants:
                 products.append({

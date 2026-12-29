@@ -72,6 +72,7 @@ class ApiEndpoints {
   static const String deliveryModes = "delivery-modes";
   static const String billing = "billing";
   static const String addresses = "addresses";
+  static const String cities = "cities";
   static const String appAssets = "app-assets";
   static String address(String id) => "addresses/$id";
   static String addressSetDefault(String id) => "addresses/$id/default";
