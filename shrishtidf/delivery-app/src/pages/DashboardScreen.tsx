@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, CheckCircle2, Clock } from 'lucide-react';
 import { api } from '../lib/api';
+import { customerAddress, quantityLabel } from '../lib/format';
 import clsx from 'clsx';
 
 type DeliveryRecord = {
@@ -21,6 +22,7 @@ type DeliveryRecord = {
     name: string;
     image_url: string;
   };
+  product_variants: { id: string; size_label: string } | null;
   quantity_ordered: number;
   status: 'pending' | 'delivered' | 'skipped' | 'damaged';
 };
@@ -151,7 +153,7 @@ export default function DashboardScreen() {
                       </div>
                       
                       <p className="text-sm text-slate-500 mb-3 line-clamp-2">
-                        {record.customers.flat_no}, {record.customers.society_name}
+                        {customerAddress(record.customers)}
                       </p>
                       
                       <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-100">
@@ -164,7 +166,7 @@ export default function DashboardScreen() {
                         </div>
                         <div className="text-right">
                           <p className="text-xs text-slate-500">Qty</p>
-                          <p className="text-sm font-bold text-slate-900">{Number(record.quantity_ordered)} L</p>
+                          <p className="text-sm font-bold text-slate-900">{quantityLabel(record.quantity_ordered, record.product_variants)}</p>
                         </div>
                       </div>
                     </div>

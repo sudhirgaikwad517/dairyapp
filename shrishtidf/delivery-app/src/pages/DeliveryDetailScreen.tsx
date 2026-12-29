@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, MapPin, PhoneCall, Camera, Check, X, AlertTriangle, MessageSquare } from 'lucide-react';
+import axios from 'axios';
 import { api } from '../lib/api';
+import { customerAddress, quantityLabel } from '../lib/format';
 import clsx from 'clsx';
 
 export default function DeliveryDetailScreen() {
@@ -45,7 +47,8 @@ export default function DeliveryDetailScreen() {
       navigate(-1);
     } catch (error) {
       console.error(error);
-      alert('Failed to update delivery');
+      const message = axios.isAxiosError(error) ? error.response?.data?.message : null;
+      alert(message || 'Failed to update delivery');
     } finally {
       setLoading(false);
     }
@@ -68,7 +71,7 @@ export default function DeliveryDetailScreen() {
             <div>
               <h2 className="text-xl font-bold text-slate-900">{record.customers.name}</h2>
               <p className="text-sm text-slate-500 mt-1 flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5" /> {record.customers.flat_no}, {record.customers.society_name}
+                <MapPin className="w-3.5 h-3.5" /> {customerAddress(record.customers)}
               </p>
             </div>
             <a href={`tel:${record.customers.phone}`} className="w-10 h-10 bg-green-50 text-green-600 rounded-full flex items-center justify-center">
@@ -81,7 +84,7 @@ export default function DeliveryDetailScreen() {
               <img src={record.products.image_url || '/placeholder.png'} className="w-12 h-12 rounded-lg object-cover border border-slate-200 bg-white" />
               <div>
                 <p className="font-medium text-slate-900">{record.products.name}</p>
-                <p className="text-xs text-slate-500">Ordered Qty: {Number(record.quantity_ordered)} L</p>
+                <p className="text-xs text-slate-500">Ordered Qty: {quantityLabel(record.quantity_ordered, record.product_variants)}</p>
               </div>
             </div>
           </div>
@@ -95,22 +98,22 @@ export default function DeliveryDetailScreen() {
               
               {/* Quantity */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-700 mb-2">Delivered Quantity (L)</label>
+                <label className="block text-sm font-medium text-slate-700 mb-2">Delivered Quantity{record.product_variants ? ` (${record.product_variants.size_label} each)` : ''}</label>
                 <div className="flex items-center gap-4">
                   <button 
-                    onClick={() => setQty(Math.max(0, qty - 0.5))}
+                    onClick={() => setQty(Math.max(0, qty - 1))}
                     className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-xl font-bold active:bg-slate-200"
                   >-</button>
                   <div className="flex-1 text-center text-2xl font-bold text-slate-900">{qty}</div>
                   <button 
-                    onClick={() => setQty(qty + 0.5)}
+                    onClick={() => setQty(qty + 1)}
                     className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-xl font-bold active:bg-slate-200"
                   >+</button>
                 </div>
                 {qty < Number(record.quantity_ordered) && (
                   <p className="text-xs text-orange-600 mt-2 flex items-center gap-1">
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    Quantity is less than ordered. Wallet will be adjusted.
+                    Quantity is less than ordered.
                   </p>
                 )}
               </div>
@@ -153,7 +156,7 @@ export default function DeliveryDetailScreen() {
               {record.status === 'delivered' ? <Check className="w-8 h-8" /> : <X className="w-8 h-8" />}
             </div>
             <h3 className="font-bold text-lg text-slate-900">Marked as {record.status.toUpperCase()}</h3>
-            <p className="text-slate-500 mt-1">Delivered: {Number(record.quantity_delivered)} L</p>
+            <p className="text-slate-500 mt-1">Delivered: {quantityLabel(record.quantity_delivered, record.product_variants)}</p>
             {record.remark && <p className="text-sm text-slate-600 mt-3 bg-slate-50 p-3 rounded-xl">Note: {record.remark}</p>}
           </div>
         )}

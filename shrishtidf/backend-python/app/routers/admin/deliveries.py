@@ -10,12 +10,8 @@ from ...core.dates import format_date_only, js_date_to_date, local_today, parse_
 from ...core.deps import DB, Body
 from ...core.http import fail, guard, js_number, ok, query, respond, truthy
 from ...core.security import hash_password
-from ...services.subscription_lifecycle import (
-    add_frequency_days,
-    parse_day_wise_days,
-    promote_pending_if_due,
-    skip_vacation_days,
-)
+from ...services.daily_delivery import save_delivery
+from ...services.subscription_lifecycle import promote_pending_if_due, skip_vacation_days
 from .common import coalesce, csv_response, num0, paginate, perm, total_pages
 
 router = APIRouter()
@@ -358,15 +354,6 @@ def daily_index(request: Request, db: DB, user: dict = perm("mark_daily_delivery
     return respond({"success": True, "data": [_map_row(r) for r in rows], "date": date_str})
 
 
-def _wallet_for_update(db, customer_id: str, now):
-    wallet = db.scalar(select(m.customer_wallets).where(m.customer_wallets.customer_id == customer_id).with_for_update())
-    if wallet is None:
-        wallet = m.customer_wallets(id=str(uuid.uuid4()), customer_id=customer_id, balance=0, created_at=now, updated_at=now)
-        db.add(wallet)
-        db.flush()
-    return wallet
-
-
 @router.post("/logistics/daily-deliveries")
 @guard("Server Error")
 def daily_save(body: Body, db: DB, user: dict = perm("mark_daily_delivery", "create")):
@@ -374,7 +361,6 @@ def daily_save(body: Body, db: DB, user: dict = perm("mark_daily_delivery", "cre
     if not truthy(date_str) or not isinstance(deliveries, list) or not deliveries:
         return fail(422, "Date and at least one delivery entry are required")
     target = parse_date_only(date_str)
-    now = m.utcnow()
 
     saved = 0
     for d in deliveries:
@@ -386,76 +372,23 @@ def daily_save(body: Body, db: DB, user: dict = perm("mark_daily_delivery", "cre
 
         quantity_ordered = js_number(coalesce(d.get("quantityOrdered"), sub.quantity))
         quantity_delivered = js_number(coalesce(d.get("quantityDelivered"), quantity_ordered))
-        pending_qty = quantity_ordered - quantity_delivered
-        status = "delivered" if quantity_delivered > 0 else "not_delivered"
-        bottles = int(num0(d.get("bottlesCollected")))
-
-        # Postpaid customers pay per delivery — the previously-billed quantity
-        # makes re-saving a corrected delivery bill only the difference.
-        record = db.scalar(
-            select(m.delivery_records).where(
-                m.delivery_records.subscription_id == sub.id, m.delivery_records.delivery_date == target
-            )
+        save_delivery(
+            db, sub, target,
+            quantity_ordered=quantity_ordered,
+            quantity_delivered=quantity_delivered,
+            status="delivered" if quantity_delivered > 0 else "not_delivered",
+            new_record={
+                "customer_id": d.get("customerId") or sub.customer_id,
+                "delivery_boy_id": d.get("deliveryBoyId") or None,
+                "product_id": d.get("productId") or sub.product_id,
+                "variant_id": d.get("variantId") or sub.variant_id,
+            },
+            changes={"remark": d.get("remark") or None, "bottles_collected": int(num0(d.get("bottlesCollected")))},
         )
-        previously_delivered = float(record.quantity_delivered) if record else 0
-        if record is None:
-            record = m.delivery_records(
-                id=str(uuid.uuid4()),
-                subscription_id=sub.id,
-                customer_id=d.get("customerId") or sub.customer_id,
-                delivery_boy_id=d.get("deliveryBoyId") or None,
-                delivery_date=target,
-                product_id=d.get("productId") or sub.product_id,
-                variant_id=d.get("variantId") or sub.variant_id,
-                created_at=now,
-            )
-            db.add(record)
-        record.quantity_ordered = quantity_ordered
-        record.quantity_delivered = quantity_delivered
-        record.pending_qty = pending_qty
-        record.remark = d.get("remark") or None
-        record.bottles_collected = bottles
-        record.status = status
-        record.delivered_at = now
-        record.updated_at = now
-        db.flush()
-
-        # Advance the subscription only the first time this due date is marked —
-        # re-saving an already-marked day must not push it forward twice.
-        if sub.next_delivery_date and format_date_only(sub.next_delivery_date) == date_str:
-            sub.next_delivery_date = add_frequency_days(target, sub.frequency, parse_day_wise_days(sub.day_wise_days))
-
-        # Postpaid billing: charge the wallet for exactly what was delivered, the
-        # moment it's marked. Prepaid plans already paid upfront.
-        if sub.wallet_auto_debit and sub.customers and sub.customers.customer_type == "postpaid":
-            delta_amount = (quantity_delivered - previously_delivered) * float(sub.rate or 0)
-            if delta_amount != 0:
-                wallet = _wallet_for_update(db, sub.customer_id, now)
-                # Postpaid is allowed to go negative — that running due is the point.
-                new_balance = int(wallet.balance) - int(delta_amount)
-                wallet.balance = new_balance
-                wallet.updated_at = now
-                label = "Delivery charge" if delta_amount > 0 else "Delivery correction"
-                db.add(m.wallet_transactions(
-                    id=str(uuid.uuid4()),
-                    customer_id=sub.customer_id,
-                    type="debit" if delta_amount > 0 else "credit",
-                    amount=int(abs(delta_amount)),
-                    balance_after=new_balance,
-                    reference_type="subscription_delivery",
-                    reference_id=record.id,
-                    notes=f"{label}: {_qty(quantity_delivered)} unit(s) on {date_str}",
-                    created_at=now,
-                    updated_at=now,
-                ))
         db.commit()
         saved += 1
 
     return ok({"saved": saved})
-
-
-def _qty(value: float) -> str:
-    return str(int(value)) if float(value).is_integer() else str(value)
 
 
 @router.post("/logistics/daily-deliveries/{id}/unmark")
