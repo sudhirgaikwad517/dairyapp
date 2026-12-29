@@ -10,6 +10,7 @@ import { cn } from '../lib/utils';
 import { ShoppingCart, Search, RotateCcw, Download, XCircle, ReceiptText, FileText, Edit, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 const TABS = [
   { key: 'PENDING', label: 'Pending' },
@@ -41,7 +42,15 @@ function statusBadge(status: string) {
   }
 }
 
+function PurchaseType({ type }: { type: string }) {
+  return type === 'SUBSCRIPTION'
+    ? <Badge variant="default">Subscription</Badge>
+    : <Badge variant="outline">One time</Badge>;
+}
+
 export default function Orders() {
+  const { can } = useAuth();
+  const canUpdate = can('ecom_orders', 'canUpdate');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState('PENDING');
@@ -53,6 +62,7 @@ export default function Orders() {
   const [expanded, setExpanded] = useState<{ id: string; type: 'items' | 'transaction' | 'cancel' } | null>(null);
   const [cancelNarration, setCancelNarration] = useState('');
   const [narrationDrafts, setNarrationDrafts] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
   const { data: deliveryBoys = [] } = useQuery({ queryKey: ['deliveryBoysLite'], queryFn: async () => (await api.get('/admin/delivery-boys')).data.data });
@@ -111,6 +121,21 @@ export default function Orders() {
       await api.patch(`/admin/orders/${id}/cancel`, { narration: cancelNarration || undefined });
       await queryClient.invalidateQueries({ queryKey });
       setExpanded(null);
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const changeStatus = async (order: any, status: string) => {
+    setActionLoadingId(order.id);
+    setNotice(null);
+    try {
+      await api.patch(`/admin/orders/${order.id}/status`, { status });
+      // Every tab, not just this one: the order has moved from one to another.
+      await queryClient.invalidateQueries({ queryKey: ['ecomOrders'] });
+      setNotice({ text: `${order.customerName || order.invoiceNumber} moved to ${TABS.find((t) => t.key === status)?.label}.`, error: false });
+    } catch (err: any) {
+      setNotice({ text: err?.response?.data?.message || 'Could not change the status. Please try again.', error: true });
     } finally {
       setActionLoadingId(null);
     }
@@ -180,6 +205,12 @@ export default function Orders() {
         </CardContent>
       </Card>
 
+      {notice && (
+        <div role="status" className={cn('rounded-lg border text-sm px-4 py-3', notice.error ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-green-800')}>
+          {notice.text}
+        </div>
+      )}
+
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
@@ -216,12 +247,29 @@ export default function Orders() {
                 {rows.map((o: any) => (
                   <Fragment key={o.id}>
                     <TableRow>
-                      <TableCell className="font-mono text-blue-600 font-medium">{o.invoiceNumber}</TableCell>
+                      <TableCell>
+                        <span className="font-mono text-blue-600 font-medium block mb-1">{o.invoiceNumber}</span>
+                        <span className="flex flex-wrap gap-1">{o.purchaseTypes?.map((t: string) => <PurchaseType key={t} type={t} />)}</span>
+                      </TableCell>
                       <TableCell className="text-gray-600">{o.orderDate ? new Date(o.orderDate).toLocaleDateString('en-IN') : '—'}</TableCell>
-                      <TableCell className="font-medium text-gray-900">{o.customerName}</TableCell>
+                      <TableCell>
+                        <span className="font-medium text-gray-900 block">{o.customerName}</span>
+                        {o.phone && <a href={`tel:${o.phone}`} className="text-sm text-blue-600 hover:underline whitespace-nowrap">{o.phone}</a>}
+                      </TableCell>
                       <TableCell className="text-gray-700">{o.hub || '—'}</TableCell>
                       <TableCell className="text-right font-medium text-gray-900">₹{o.total}</TableCell>
-                      <TableCell>{statusBadge(o.status)}</TableCell>
+                      <TableCell>
+                        {canUpdate && o.status !== 'CANCELLED' ? (
+                          <Select
+                            aria-label={`Status of ${o.invoiceNumber}`} className="w-auto min-w-[130px]"
+                            value={o.status} disabled={actionLoadingId === o.id}
+                            onChange={(e) => changeStatus(o, e.target.value)}
+                          >
+                            {/* Cancelling keeps its own button, which asks for a reason. */}
+                            {TABS.filter((t) => t.key !== 'CANCELLED').map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+                          </Select>
+                        ) : statusBadge(o.status)}
+                      </TableCell>
                       <TableCell className="text-gray-700">{o.deliveryBoy || '—'}</TableCell>
                       <TableCell className="text-gray-600 max-w-[160px] truncate" title={o.narration}>{o.narration || '—'}</TableCell>
                       <TableCell className="text-right">
@@ -257,7 +305,7 @@ export default function Orders() {
                             <table className="w-full text-sm my-2">
                               <thead>
                                 <tr className="text-left text-xs text-gray-500 uppercase">
-                                  <th className="py-1">Product</th><th className="py-1">Size</th>
+                                  <th className="py-1">Product</th><th className="py-1">Type</th><th className="py-1">Size</th>
                                   <th className="py-1 text-right">Qty</th><th className="py-1 text-right">Rate</th><th className="py-1 text-right">Amount</th>
                                 </tr>
                               </thead>
@@ -265,6 +313,7 @@ export default function Orders() {
                                 {itemsDetail.items.map((it: any) => (
                                   <tr key={it.id}>
                                     <td className="py-1 text-gray-900">{it.productName}</td>
+                                    <td className="py-1"><PurchaseType type={it.purchaseType} /></td>
                                     <td className="py-1 text-gray-600">{it.size}</td>
                                     <td className="py-1 text-right">{it.quantity}</td>
                                     <td className="py-1 text-right">₹{it.unitPrice}</td>

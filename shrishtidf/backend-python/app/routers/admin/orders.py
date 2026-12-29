@@ -173,7 +173,7 @@ def index(request: Request, db: DB, user: dict = perm("ecom_orders", "view")):
     rows = db.scalars(
         select(m.orders)
         .where(*conditions)
-        .options(*_order_options())
+        .options(*_order_options(), selectinload(m.orders.order_items))
         .order_by(m.orders.created_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
@@ -181,7 +181,9 @@ def index(request: Request, db: DB, user: dict = perm("ecom_orders", "view")):
     total_amount = db.scalar(select(func.sum(m.orders.total_amount)).where(*conditions)) or 0
 
     return ok({
-        "rows": [map_order_row(o) for o in rows],
+        "rows": [
+            {**map_order_row(o), "purchaseTypes": sorted({it.purchase_type for it in o.order_items})} for o in rows
+        ],
         "total": total,
         "page": page,
         "pageSize": page_size,
