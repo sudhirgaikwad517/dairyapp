@@ -86,7 +86,7 @@ export default function DashboardScreen() {
 
   const words = search.trim().toLowerCase();
   const visible = (tab === 'pending' ? pending : done).filter((s) =>
-    !words || `${s.customer.name} ${s.customer.phone} ${customerAddress(s.customer)}`.toLowerCase().includes(words));
+    !words || `${s.customer.name} ${customerAddress(s.customer)}`.toLowerCase().includes(words));
 
   const refresh = () => { setLoading(true); void load(); };
 
@@ -121,7 +121,7 @@ export default function DashboardScreen() {
           <label className="relative block mt-2">
             <Search className="w-5 h-5 text-slate-500 absolute left-3 top-3" />
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
-              aria-label="Search" placeholder="Search name, address or phone"
+              aria-label="Search" placeholder="Search name or address"
               className="w-full h-11 pl-10 pr-3 rounded-xl border border-slate-300 bg-white text-base outline-none focus:border-blue-600" />
           </label>
         </div>

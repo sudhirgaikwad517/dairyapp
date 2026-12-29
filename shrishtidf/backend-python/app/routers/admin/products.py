@@ -111,7 +111,7 @@ def _variant_data(v: dict, index: int, now) -> dict:
     return {
         "size_label": v.get("packaging") or "",
         "city": v.get("city") or None,
-        "packets": int(num0(v.get("packets")) or 1),
+        "packets": max(1, int(num0(v.get("packets")))),
         "ltrs": js_number(ltrs) if "ltrs" in v and ltrs != "" else None,
         "buy_once": int(num0(v.get("rate"))),
         "subscription": int(js_number(coalesce(v.get("subscriptionRate"), v.get("rate"), 0))),

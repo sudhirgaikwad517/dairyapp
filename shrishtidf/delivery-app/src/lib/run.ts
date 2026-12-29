@@ -5,7 +5,6 @@ export type DeliveryItem = {
   customer_id: string;
   customers: {
     name: string | null;
-    phone: string | null;
     address: string | null;
     flat_no: string | null;
     society_name: string | null;
@@ -14,12 +13,26 @@ export type DeliveryItem = {
     longitude: string | null;
   };
   products: { name: string } | null;
-  product_variants: { size_label: string } | null;
+  product_variants: { size_label: string; packets: number; packet_size: string } | null;
   quantity_ordered: number | string;
   quantity_delivered: number | string;
   status: 'pending' | 'delivered' | 'skipped' | 'damaged' | 'not_delivered';
   remark: string | null;
 };
+
+/** Quantities are stored in packs (1 L); the delivery boy counts the packets in them (2 × 500 ml). */
+export function packetsPerPack(item: DeliveryItem): number {
+  return item.product_variants?.packets || 1;
+}
+
+export function toPackets(item: DeliveryItem, quantity: number | string): number {
+  return Math.round(Number(quantity) * packetsPerPack(item));
+}
+
+export function packetLabel(item: DeliveryItem, quantity: number | string): string {
+  const packets = toPackets(item, quantity);
+  return item.product_variants ? `${packets} × ${item.product_variants.packet_size}` : String(packets);
+}
 
 export type Stop = { customerId: string; customer: DeliveryItem['customers']; items: DeliveryItem[] };
 

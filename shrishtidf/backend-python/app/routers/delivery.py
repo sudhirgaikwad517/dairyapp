@@ -9,7 +9,7 @@ from ..core.deps import DB, Body
 from ..core.http import fail, guard, js_number, ok, query, respond, truthy
 from ..core.security import authenticate_delivery_boy, check_password, revoke_token, sign_delivery_boy_token
 from ..core.serialize import to_dict
-from ..services.daily_delivery import due_subscriptions, save_delivery
+from ..services.daily_delivery import due_subscriptions, packet_size, save_delivery
 
 router = APIRouter(prefix="/delivery-boy")
 DeliveryBoy = Depends(authenticate_delivery_boy)
@@ -62,18 +62,26 @@ def logout(db: DB, auth: dict = DeliveryBoy):
 
 
 CUSTOMER_FIELDS = [
-    "id", "name", "phone", "address", "flat_no", "society_name", "landmark",
+    # No phone: delivery boys must not see customers' numbers.
+    "id", "name", "address", "flat_no", "society_name", "landmark",
     "latitude", "longitude", "delivery_sequence",
 ]
 
 
 def _run_row(row, extra: dict) -> dict:
     """`row` is a delivery record or a due subscription; both have the same relations."""
+    variant = row.product_variants
     return {
         **extra,
         "customers": to_dict(row.customers, select=CUSTOMER_FIELDS),
         "products": to_dict(row.products, select=["id", "name", "image_url"]),
-        "product_variants": to_dict(row.product_variants, select=["id", "size_label"]),
+        "product_variants": {
+            "id": variant.id,
+            "size_label": variant.size_label,
+            # A 1 L pack made of two 500 ml packets is counted, and can be part-delivered, by packet.
+            "packets": variant.packets or 1,
+            "packet_size": packet_size(variant, variant.size_label),
+        } if variant else None,
     }
 
 

@@ -10,7 +10,7 @@ from ... import models as m
 from ...core.dates import format_date_only, format_timestamp_date, india_today, js_date, local_today, parse_date_only
 from ...core.deps import DB
 from ...core.http import guard, ok, query
-from ...services.daily_delivery import due_subscriptions
+from ...services.daily_delivery import due_subscriptions, packet_size
 from ...services.subscription_lifecycle import promote_pending_if_due, skip_vacation_days
 from .common import csv_response, paginate, perm, total_pages
 
@@ -530,16 +530,6 @@ def _planner_rows(request: Request, db) -> list[dict]:
     return [_planner_row(s, s.next_delivery_date) for s in resolved if (s.id, s.next_delivery_date) not in marked]
 
 
-def _packet_size(variant, packaging):
-    """What one physical packet is: a 1 L line made of 2 packets is "500 ml"
-    pouches, so the planner counts pouches of one size, not mixed units."""
-    packets = (variant.packets if variant else None) or 1
-    if packets <= 1 or not variant or not variant.ltrs:
-        return packaging
-    per = float(variant.ltrs) / packets
-    return f"{round(per * 1000)} ml" if per < 1 else f"{per:g} L"
-
-
 def _planner_row(s, delivery_date) -> dict:
     c = s.customers
     variant = s.product_variants
@@ -555,7 +545,7 @@ def _planner_row(s, delivery_date) -> dict:
         "packaging": (variant.size_label if variant else None) or (s.products.size if s.products else None),
         "qty": s.quantity,
         "packets": s.quantity * ((variant.packets if variant else None) or 1),
-        "packetSize": _packet_size(variant, (variant.size_label if variant else None) or (s.products.size if s.products else None)),
+        "packetSize": packet_size(variant, (variant.size_label if variant else None) or (s.products.size if s.products else None)),
         "frequency": s.frequency,
         "deliveryDate": delivery_date,
     }

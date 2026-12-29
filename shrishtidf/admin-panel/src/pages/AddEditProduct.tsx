@@ -46,6 +46,17 @@ const emptyForm = {
   prepaidGetonce: true, prepaidSubscribe: true, postpaidGetonce: true, postpaidSubscribe: true
 };
 
+/** Spells out what the packet count means for the delivery boy and the planner. */
+function packetHint(v: { packaging: string; ltrs: string; packets: string }) {
+  const packets = Number(v.packets) || 1;
+  const pack = v.packaging || '1 pack';
+  if (packets <= 1) return `${pack} = 1 packet`;
+  const ltrs = Number(v.ltrs);
+  if (!ltrs) return `${pack} = ${packets} packets (fill Ltrs to show the packet size)`;
+  const each = ltrs / packets;
+  return `${pack} = ${packets} packets of ${each < 1 ? `${Math.round(each * 1000)} ml` : `${each} L`}`;
+}
+
 function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return (
     <div>
@@ -492,8 +503,9 @@ export default function AddEditProduct() {
                   <Field label={isLiquid ? 'Ltrs' : 'Ltrs (if applicable)'}>
                     <Input type="number" step="0.01" value={v.ltrs} onChange={(e) => setVariant(index, 'ltrs', e.target.value)} placeholder={isLiquid ? '' : 'N/A for this product type'} />
                   </Field>
-                  <Field label="Packets">
-                    <Input type="number" value={v.packets} onChange={(e) => setVariant(index, 'packets', e.target.value)} />
+                  <Field label="Packets in this pack">
+                    <Input type="number" min="1" step="1" value={v.packets} onChange={(e) => setVariant(index, 'packets', e.target.value)} />
+                    <p className="text-xs text-gray-500 mt-1">{packetHint(v)}</p>
                   </Field>
                   <Field label="Buy Once Rate (SP)" required>
                     <Input type="number" value={v.rate} onChange={(e) => setVariant(index, 'rate', e.target.value)} required />

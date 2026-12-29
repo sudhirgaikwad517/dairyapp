@@ -10,6 +10,16 @@ from .. import models as m
 from .subscription_lifecycle import add_frequency_days, parse_day_wise_days, promote_pending_if_due
 
 
+def packet_size(variant, packaging):
+    """What one physical packet is: a 1 L line made of 2 packets is "500 ml"
+    pouches, so the planner and delivery app count pouches of one size, not mixed units."""
+    packets = (variant.packets if variant else None) or 1
+    if packets <= 1 or not variant or not variant.ltrs:
+        return packaging
+    per = float(variant.ltrs) / packets
+    return f"{round(per * 1000)} ml" if per < 1 else f"{per:g} L"
+
+
 def is_due_on(sub: "m.subscriptions", target: date, vacations: list[tuple[date, date]]) -> bool:
     """Whether the subscription's schedule lands on `target`.
 
