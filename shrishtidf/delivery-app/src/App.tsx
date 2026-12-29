@@ -2,7 +2,6 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import LoginScreen from './pages/LoginScreen';
 import DashboardScreen from './pages/DashboardScreen';
-import DeliveryDetailScreen from './pages/DeliveryDetailScreen';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const token = localStorage.getItem('delivery_token');
@@ -24,11 +23,7 @@ function App() {
           </ProtectedRoute>
         } />
 
-        <Route path="/delivery/:id" element={
-          <ProtectedRoute>
-            <DeliveryDetailScreen />
-          </ProtectedRoute>
-        } />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   );
