@@ -1,7 +1,7 @@
 """What is due on a day, and marking it — shared by the admin panel's Mark Daily
 Delivery and the delivery app, so both bill and move the schedule on identically."""
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
@@ -58,6 +58,58 @@ def day_quantities(db: Session, subscription_ids: list, start: date, end: date) 
         (r.subscription_id, r.delivery_date): plain_number(r.quantity)
         for r in db.scalars(select(d).where(d.subscription_id.in_(subscription_ids), d.delivery_date.between(start, end)))
     }
+
+
+def billed_per_delivery(sub: "m.subscriptions", customer: "m.customers") -> bool:
+    """Whether the wallet pays as each delivery is marked. False for prepaid customers,
+    and for a plan a customer had already paid for before becoming postpaid."""
+    return bool(sub.wallet_auto_debit and customer and customer.customer_type == "postpaid")
+
+
+def next_day_to_change(db: Session, sub: "m.subscriptions", earliest: date) -> date | None:
+    """The first delivery, from `earliest`, whose quantity can still be changed; None
+    if there is none in the next two weeks. Expects changes due by then to be applied."""
+    last = earliest + timedelta(days=13)
+    v = m.vacations
+    holidays = db.execute(
+        select(v.from_date, v.to_date).where(v.customer_id == sub.customer_id, v.from_date <= last, v.to_date >= earliest)
+    ).tuples().all()
+    if sub.status not in ("active", "paused"):
+        return None
+    days = (earliest + timedelta(days=i) for i in range(14))
+    return next((day for day in days if is_due_on(sub, day, holidays)), None)
+
+
+def set_day_quantity(db: Session, sub: "m.subscriptions", day: date, quantity: float) -> str | None:
+    """Delivers `quantity` on `day` only; the plan's own quantity removes the change.
+    Lock `sub` first. Returns what is wrong, or None. Does not commit."""
+    if db.scalar(select(m.delivery_records.id).where(
+        m.delivery_records.subscription_id == sub.id, m.delivery_records.delivery_date == day,
+    ).limit(1)) is not None:
+        return "This delivery is already marked, so its quantity can't be changed here."
+
+    changes_by_then = bool(sub.change_effective_date and sub.change_effective_date <= day)
+    variant_id = (changes_by_then and sub.pending_variant_id) or sub.variant_id
+    variant = db.get(m.product_variants, variant_id) if variant_id else None
+    packets = (variant.packets if variant else None) or 1
+    # A 1 L pack of two pouches can be halved; a single pouch can't.
+    if not 0 < quantity <= 1000 or not float(quantity * packets).is_integer():
+        examples = "1, 2, 3" if packets == 1 else "0.5, 1, 1.5" if packets == 2 else f"steps of 1/{packets}"
+        return f"Please enter a quantity in whole packets ({examples}…)"
+
+    d = m.subscription_day_quantities
+    row = db.scalar(select(d).where(d.subscription_id == sub.id, d.delivery_date == day))
+    plan_quantity = sub.pending_quantity if changes_by_then and sub.pending_quantity is not None else sub.quantity
+    if quantity == plan_quantity:
+        if row is not None:
+            db.delete(row)
+    elif row is None:
+        db.add(d(subscription_id=sub.id, delivery_date=day, quantity=quantity, updated_at=m.utcnow()))
+    else:
+        row.quantity = quantity
+        row.updated_at = m.utcnow()
+    db.flush()
+    return None
 
 
 def plain_number(value) -> int | float:
@@ -172,7 +224,7 @@ def save_delivery(
     # it's marked, and a correction moves only the difference. Prepaid plans already
     # paid upfront. A day delivered before billing began stays unbilled when edited.
     charged = charged_for(db, record)
-    bills_now = sub.wallet_auto_debit and sub.customers and sub.customers.customer_type == "postpaid"
+    bills_now = billed_per_delivery(sub, sub.customers)
     if quantity_delivered != previously_delivered and (charged or (bills_now and not previously_delivered)):
         extra = int(quantity_delivered * float(sub.rate or 0)) - charged
         if extra != 0:

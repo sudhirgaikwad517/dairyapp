@@ -33,7 +33,12 @@ from ..core.http import (
 )
 from ..services import razorpay
 from ..services.activity_log import log_activity
-from ..services.daily_delivery import day_quantities
+from ..services.daily_delivery import (
+    billed_per_delivery,
+    day_quantities,
+    next_day_to_change,
+    set_day_quantity,
+)
 from ..services.cutoff import get_earliest_effective_date
 from ..services.subscription_lifecycle import (
     CHANGE_CHARGE_PENDING,
@@ -110,6 +115,7 @@ def subscriptions_index(request: Request, db: DB):
         .order_by(m.subscriptions.created_at.desc())
     ).all()
 
+    _, earliest = get_earliest_effective_date(db)
     result = []
     for sub in rows:
         days = parse_day_wise_days(sub.day_wise_days)
@@ -144,7 +150,27 @@ def subscriptions_index(request: Request, db: DB):
             } if slot else None,
             "createdAt": sub.created_at,
         })
+        # Last, as it applies pending changes to look ahead (never committed here).
+        result[-1]["oneDay"] = _one_day(db, sub, customer, earliest)
     return ok({"subscriptions": result})
+
+
+def _one_day(db, sub, customer, earliest) -> dict | None:
+    """The next delivery whose quantity the customer can change for that day alone.
+    Only when paid per delivery: a prepaid plan's price is already settled."""
+    if not billed_per_delivery(sub, customer):
+        return None
+    promote_pending_if_due(db, sub, earliest)
+    day = next_day_to_change(db, sub, earliest)
+    if day is None:
+        return None
+    return {
+        "date": format_date_only(day),
+        "quantity": day_quantities(db, [sub.id], day, day).get((sub.id, day), sub.quantity),
+        "planQuantity": sub.quantity,
+        # Quantities go in whole packets: a 1 L pack of two can be halved.
+        "packets": (sub.product_variants.packets if sub.product_variants else None) or 1,
+    }
 
 
 def _quote_failure(result: QuoteFailure):
@@ -302,7 +328,7 @@ def subscriptions_change_request(id: str, request: Request, body: Body, db: DB):
     plan themselves — the same cutoff-aware pending-change mechanism as the
     admin Change Request, so an already-locked-in delivery is never altered.
 
-    A prepaid plan that gets dearer is charged to the wallet: the first call
+    A plan paid up front that gets dearer is charged to the wallet: the first call
     answers CONFIRM_CHARGE with the amount, and sending that amount back as
     `confirmCharge` makes the change."""
     customer = current_customer(db, request)
@@ -350,7 +376,7 @@ def subscriptions_change_request(id: str, request: Request, body: Body, db: DB):
     existing.updated_at = m.utcnow()
 
     charged = 0
-    if customer.customer_type == "prepaid":
+    if not billed_per_delivery(existing, customer):
         extra = extra_cost(db, existing, earliest)
         if extra > 0 and existing.expires_at is None:
             return fail(
@@ -396,6 +422,55 @@ def subscriptions_change_request(id: str, request: Request, body: Body, db: DB):
         effective_date=earliest,
     )
     return ok({"subscription": existing, "effectiveFrom": format_date_only(earliest), "charged": charged})
+
+
+@router.post("/subscriptions/{id}/day-quantity")
+@guard("Internal error")
+def subscriptions_day_quantity(id: str, request: Request, body: Body, db: DB):
+    """More or less on one day only; the plan stays as it is."""
+    customer = current_customer(db, request)
+    try:
+        _own_subscription(db, id, customer.id)
+    except LookupError:
+        return fail(404, "Subscription not found")
+    sub = db.scalar(
+        select(m.subscriptions).where(m.subscriptions.id == id).with_for_update().execution_options(populate_existing=True)
+    )
+    if not billed_per_delivery(sub, customer):
+        return fail(422, "This plan is already paid for, so one day can't be changed here. Please contact us.", "PREPAID_PLAN")
+    if not truthy(body.get("date")):
+        return fail(422, "Please choose a day")
+    day = parse_date_only(body["date"])
+    _, earliest = get_earliest_effective_date(db)
+    if day < earliest:
+        return fail(422, "It is too late to change this delivery. Please refresh to see the next one.", "TOO_LATE")
+    promote_pending_if_due(db, sub, india_today())
+    quantity = js_number(body.get("quantity"))
+
+    # Look at that day with any change due by then applied, without keeping it.
+    look_ahead = db.begin_nested()
+    promote_pending_if_due(db, sub, earliest)
+    allowed = next_day_to_change(db, sub, earliest)
+    look_ahead.rollback()
+    if day != allowed:
+        return fail(422, "There is no delivery to change on this day. Please refresh to see the next one.", "NO_DELIVERY")
+
+    problem = set_day_quantity(db, sub, day, quantity)
+    if problem:
+        return fail(422, problem, "INVALID_QUANTITY")
+    db.commit()
+
+    log_activity(
+        db,
+        type="change_request",
+        subtype="change_request",
+        title="Change Request",
+        message=f"{_display_name(customer)} asked for quantity {quantity:g} on {format_date_only(day)} only.",
+        customer_id=customer.id,
+        subscription_id=id,
+        effective_date=day,
+    )
+    return ok({"date": format_date_only(day), "quantity": quantity})
 
 
 @router.post("/subscriptions/{id}/pause")

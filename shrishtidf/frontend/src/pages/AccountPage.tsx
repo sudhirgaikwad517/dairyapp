@@ -14,6 +14,7 @@ import {
   fetchSubscriptions,
   fetchWallet,
   pauseSubscription,
+  changeDayQuantity,
   requestSubscriptionChange,
   resumeSubscription,
   topUpWallet,
@@ -495,7 +496,7 @@ export function AccountPage() {
                     )}
                     {sub.status !== "cancelled" && (
                       <div className="flex items-center gap-2 mt-2">
-                        <span className="text-xs text-muted-foreground">Qty</span>
+                        <span className="text-xs text-muted-foreground">{sub.oneDay ? "Every delivery" : "Qty"}</span>
                         <button
                           type="button"
                           className="h-6 w-6 rounded-full border border-border flex items-center justify-center disabled:opacity-40"
@@ -546,6 +547,23 @@ export function AccountPage() {
                         )}
                       </div>
                     )}
+                    {sub.oneDay && (
+                      <OneDayQuantity
+                        key={`${sub.oneDay.date}-${sub.oneDay.quantity}`}
+                        day={sub.oneDay}
+                        onSave={async (quantity) => {
+                          const day = sub.oneDay!.date;
+                          const result = await changeDayQuantity(sub.id, day, quantity);
+                          setChangeMessage((m) => ({
+                            ...m,
+                            [sub.id]: result.ok
+                              ? `Saved — quantity ${quantity} on ${formatDate(day)} only.`
+                              : result.message || "Unable to save change.",
+                          }));
+                          setSubscriptions(await fetchSubscriptions());
+                        }}
+                      />
+                    )}
                     {changeMessage[sub.id] && (
                       <p className="text-xs text-muted-foreground mt-1">{changeMessage[sub.id]}</p>
                     )}
@@ -574,5 +592,45 @@ export function AccountPage() {
         </ContentCard>
       </div>
     </SiteShell>
+  );
+}
+
+/** More or less milk on the next delivery alone, in whole packets. */
+function OneDayQuantity({
+  day,
+  onSave,
+}: {
+  day: NonNullable<SubscriptionItem["oneDay"]>;
+  onSave: (quantity: number) => Promise<void>;
+}) {
+  const [quantity, setQuantity] = useState(day.quantity);
+  const [saving, setSaving] = useState(false);
+  const step = 1 / day.packets;
+  const button = "h-6 w-6 rounded-full border border-border flex items-center justify-center disabled:opacity-40";
+  return (
+    <div className="flex items-center gap-2 mt-2">
+      <span className="text-xs text-muted-foreground">Only {formatDate(day.date)}</span>
+      <button type="button" aria-label="Less on this day" className={button} disabled={saving || quantity <= step} onClick={() => setQuantity(quantity - step)}>
+        <Minus className="h-3 w-3" />
+      </button>
+      <span className="w-6 text-center font-semibold">{quantity}</span>
+      <button type="button" aria-label="More on this day" className={button} disabled={saving} onClick={() => setQuantity(quantity + step)}>
+        <Plus className="h-3 w-3" />
+      </button>
+      {quantity !== day.quantity && (
+        <button
+          type="button"
+          disabled={saving}
+          className="text-xs font-semibold text-primary ml-1"
+          onClick={async () => {
+            setSaving(true);
+            await onSave(quantity);
+            setSaving(false);
+          }}
+        >
+          {saving ? "Saving..." : "Save for this day"}
+        </button>
+      )}
+    </div>
   );
 }

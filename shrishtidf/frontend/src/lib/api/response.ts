@@ -61,6 +61,7 @@ export const API_ROUTES = {
   subscriptionPause: (id: string) => `/api/v1/subscriptions/${id}/pause`,
   subscriptionResume: (id: string) => `/api/v1/subscriptions/${id}/resume`,
   subscriptionCancel: (id: string) => `/api/v1/subscriptions/${id}/cancel`,
+  subscriptionDayQuantity: (id: string) => `/api/v1/subscriptions/${id}/day-quantity`,
   subscriptionChangeRequest: (id: string) => `/api/v1/subscriptions/${id}/change-request`,
 } as const;
 

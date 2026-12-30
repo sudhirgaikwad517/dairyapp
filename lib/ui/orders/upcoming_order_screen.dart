@@ -115,7 +115,7 @@ class _UpcomingOrderScreenState extends State<UpcomingOrderScreen> with SingleTi
                               ],
                             ),
                           ),
-                          CommonText(data: 'x${item.quantity}', style: TextStyles.bold.copyWith(fontSize: 13, color: AppColors.clr101828)),
+                          CommonText(data: 'x${formatQuantity(item.quantity)}', style: TextStyles.bold.copyWith(fontSize: 13, color: AppColors.clr101828)),
                         ],
                       ),
                     )),

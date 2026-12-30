@@ -2,6 +2,43 @@ import 'package:dairy_app/framework/provider/network/api_endpoints.dart';
 import 'package:dio/dio.dart';
 import 'package:injectable/injectable.dart';
 
+/// "0.5", "1", "1.5" — whole numbers without a decimal point.
+String formatQuantity(num quantity) => quantity == quantity.roundToDouble() ? quantity.toInt().toString() : quantity.toString();
+
+/// The next delivery whose quantity can be changed for that day alone.
+class OneDayDelivery {
+  /// "yyyy-MM-dd", sent back as it came.
+  final String date;
+  final double quantity;
+  final double planQuantity;
+
+  /// How many packets make one unit: a 1 L made of two 500 ml packets can be halved.
+  final int packets;
+
+  const OneDayDelivery({required this.date, required this.quantity, required this.planQuantity, required this.packets});
+
+  bool get isChanged => quantity != planQuantity;
+
+  factory OneDayDelivery.fromJson(Map<String, dynamic> json) => OneDayDelivery(
+        date: json['date'].toString(),
+        quantity: (json['quantity'] as num).toDouble(),
+        planQuantity: (json['planQuantity'] as num).toDouble(),
+        packets: (json['packets'] as num?)?.toInt() ?? 1,
+      );
+}
+
+/// What came of asking for a new quantity: done, needs a yes to a charge, or refused.
+class QuantityChangeResult {
+  final String? error;
+  final String? effectiveFrom;
+
+  /// Set when the plan is paid up front and gets dearer: ask with `message` first.
+  final int? confirmCharge;
+  final String? message;
+
+  const QuantityChangeResult({this.error, this.effectiveFrom, this.confirmCharge, this.message});
+}
+
 class SubscriptionModel {
   final String id;
   final String productName;
@@ -22,6 +59,11 @@ class SubscriptionModel {
   final DateTime? pausedUntil;
   final String? deliverySlotLabel;
   final bool hasPendingChange;
+  final int? pendingQuantity;
+  final DateTime? changeEffectiveDate;
+
+  /// Null when single days can't be changed (a prepaid plan, or no delivery soon).
+  final OneDayDelivery? oneDay;
 
   SubscriptionModel({
     required this.id,
@@ -39,6 +81,9 @@ class SubscriptionModel {
     this.pausedUntil,
     this.deliverySlotLabel,
     this.hasPendingChange = false,
+    this.pendingQuantity,
+    this.changeEffectiveDate,
+    this.oneDay,
   }) : frequencyLabel = frequencyLabel ?? frequency;
 
   bool get isActive => status.toLowerCase() == 'active';
@@ -61,6 +106,9 @@ class SubscriptionModel {
         pausedUntil: DateTime.tryParse(json['pausedUntil']?.toString() ?? ''),
         deliverySlotLabel: (json['deliverySlot'] as Map<String, dynamic>?)?['label']?.toString(),
         hasPendingChange: json['hasPendingChange'] == true,
+        pendingQuantity: (json['pendingQuantity'] as num?)?.toInt(),
+        changeEffectiveDate: DateTime.tryParse(json['changeEffectiveDate']?.toString() ?? ''),
+        oneDay: json['oneDay'] is Map<String, dynamic> ? OneDayDelivery.fromJson(json['oneDay'] as Map<String, dynamic>) : null,
       );
 }
 
@@ -119,7 +167,7 @@ class UpcomingDeliveryItem {
   final String productName;
   final String? imageUrl;
   final String size;
-  final int quantity;
+  final double quantity;
 
   UpcomingDeliveryItem({
     required this.subscriptionId,
@@ -134,7 +182,7 @@ class UpcomingDeliveryItem {
         productName: json['productName']?.toString() ?? '',
         imageUrl: json['imageUrl']?.toString(),
         size: json['size']?.toString() ?? '',
-        quantity: (json['quantity'] as num?)?.toInt() ?? 1,
+        quantity: (json['quantity'] as num?)?.toDouble() ?? 1,
       );
 }
 
@@ -308,6 +356,33 @@ class SubscriptionRepository {
         },
         'Unable to create subscription',
       );
+
+  /// Changes every delivery from the next one that isn't locked in yet.
+  Future<QuantityChangeResult> changeQuantity(String id, int quantity, {int? confirmCharge}) async {
+    try {
+      final response = await _dio.post(
+        '${ApiEndpoints.subscriptions}/$id/change-request',
+        data: {'quantity': quantity, if (confirmCharge != null) 'confirmCharge': confirmCharge},
+      );
+      if (response.data['success'] == true) {
+        return QuantityChangeResult(effectiveFrom: response.data['data']?['effectiveFrom']?.toString());
+      }
+      return QuantityChangeResult(error: response.data['message']?.toString() ?? 'Unable to change the quantity');
+    } catch (e) {
+      final data = e is DioException ? e.response?.data : null;
+      if (data is Map && data['errorCode'] == 'CONFIRM_CHARGE') {
+        return QuantityChangeResult(
+          confirmCharge: (data['data']?['amount'] as num?)?.toInt(),
+          message: data['message']?.toString(),
+        );
+      }
+      return QuantityChangeResult(error: _messageFrom(e, 'Unable to change the quantity'));
+    }
+  }
+
+  /// Changes the delivery on `date` only. Returns null on success, or an error message.
+  Future<String?> changeOneDay(String id, String date, double quantity) =>
+      _action('${ApiEndpoints.subscriptions}/$id/day-quantity', {'date': date, 'quantity': quantity}, 'Unable to change the quantity');
 
   /// Returns null on success, or an error message.
   Future<String?> pause(String id, {String? pausedFrom, String? pausedUntil}) =>

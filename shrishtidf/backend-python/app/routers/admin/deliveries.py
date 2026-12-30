@@ -11,7 +11,7 @@ from ...core.dates import format_date_only, india_today, js_date_to_date, parse_
 from ...core.deps import DB, Body
 from ...core.http import fail, guard, js_number, ok, query, respond, truthy
 from ...core.security import hash_password
-from ...services.daily_delivery import DELIVERY_CHARGE, charged_for, due_subscriptions, save_delivery
+from ...services.daily_delivery import DELIVERY_CHARGE, charged_for, due_subscriptions, save_delivery, set_day_quantity
 from ...services.wallet import lock_wallet, move_money
 from .common import coalesce, csv_response, num0, paginate, perm, total_pages
 
@@ -411,29 +411,10 @@ def day_quantity_save(body: Body, db: DB, user: dict = perm("mark_daily_delivery
     sub = db.scalar(select(m.subscriptions).where(m.subscriptions.id == body["subscriptionId"]).with_for_update())
     if sub is None or sub.status == "cancelled":
         return fail(404, "Subscription not found")
-    if db.scalar(select(m.delivery_records.id).where(
-        m.delivery_records.subscription_id == sub.id, m.delivery_records.delivery_date == day,
-    ).limit(1)) is not None:
-        return fail(409, "This delivery is already marked. Change its delivered quantity, or unmark it first.")
-
     quantity = js_number(body.get("quantity"))
-    variant = db.get(m.product_variants, sub.variant_id) if sub.variant_id else None
-    packets = (variant.packets if variant else None) or 1
-    # A 1 L pack of two pouches can be halved; a single pouch can't.
-    if not 0 < quantity <= 1000 or not float(quantity * packets).is_integer():
-        smallest = "0.5, 1, 1.5, 2" if packets == 2 else "1, 2, 3" if packets == 1 else f"steps of 1/{packets}"
-        return fail(422, f"Please enter a quantity in whole packets ({smallest}…)")
-
-    d = m.subscription_day_quantities
-    row = db.scalar(select(d).where(d.subscription_id == sub.id, d.delivery_date == day))
-    if quantity == sub.quantity and not (sub.change_effective_date and sub.change_effective_date <= day):
-        if row is not None:
-            db.delete(row)
-    elif row is None:
-        db.add(d(subscription_id=sub.id, delivery_date=day, quantity=quantity, updated_at=m.utcnow()))
-    else:
-        row.quantity = quantity
-        row.updated_at = m.utcnow()
+    problem = set_day_quantity(db, sub, day, quantity)
+    if problem:
+        return fail(422, problem)
     db.commit()
     return ok({"quantity": quantity})
 

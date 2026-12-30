@@ -1,5 +1,6 @@
 import 'package:dairy_app/framework/controller/subscription/subscription_controller.dart';
 import 'package:dairy_app/framework/repository/subscription/subscription_repository.dart';
+import 'package:dairy_app/ui/subscription/change_quantity_sheet.dart';
 import 'package:dairy_app/ui/utils/theme/app_colors.dart';
 import 'package:dairy_app/ui/utils/theme/text_styles.dart';
 import 'package:dairy_app/ui/utils/widgets/common_container.dart';
@@ -64,6 +65,12 @@ class _SubscriptionScreenConsumerState extends ConsumerState<SubscriptionScreen>
         backgroundColor: failure == null ? AppColors.clr34C759 : Colors.redAccent,
       ),
     );
+  }
+
+  Future<void> _changeQuantity(SubscriptionModel subscription) async {
+    final done = await ChangeQuantitySheet.show(context, subscription);
+    if (done == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done), backgroundColor: AppColors.clr34C759));
   }
 
   @override
@@ -253,12 +260,27 @@ class _SubscriptionScreenConsumerState extends ConsumerState<SubscriptionScreen>
           if (subscription.hasPendingChange) ...[
             const SizedBox(height: 8),
             CommonText(
-              data: 'A change request is pending on this subscription.',
+              data: subscription.pendingQuantity != null && subscription.changeEffectiveDate != null
+                  ? 'Quantity changes to ${subscription.pendingQuantity} from ${DateFormat('dd MMM yyyy').format(subscription.changeEffectiveDate!)}.'
+                  : 'A change request is pending on this subscription.',
               style: TextStyles.regular.copyWith(fontSize: 11, color: AppColors.clrGrey757575),
+            ),
+          ],
+          if (subscription.oneDay?.isChanged ?? false) ...[
+            const SizedBox(height: 8),
+            CommonText(
+              data: 'Only on ${formatDay(subscription.oneDay!.date)}: Qty ${formatQuantity(subscription.oneDay!.quantity)}',
+              style: TextStyles.medium.copyWith(fontSize: 12, color: AppColors.clr6156F1),
             ),
           ],
           if (!subscription.isCancelled) ...[
             const SizedBox(height: 14),
+            _actionButton(
+              label: 'Change quantity',
+              icon: Icons.edit_outlined,
+              onTap: controller.isUpdating ? null : () => _changeQuantity(subscription),
+            ),
+            const SizedBox(height: 10),
             Row(
               children: [
                 if (subscription.isActive)
