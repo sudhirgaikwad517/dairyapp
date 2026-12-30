@@ -60,6 +60,7 @@ services:
 
   gateway:
     image: nginx:alpine
+    restart: unless-stopped
     ports:
       - "3060:80"
     volumes:
