@@ -17,7 +17,8 @@ from fastapi.staticfiles import StaticFiles
 from .config import CORS_ORIGINS, IS_PRODUCTION, PORT, UPLOADS_DIR
 from .core.dates import india_today
 from .core.http import Abort, respond
-from .db import SessionLocal
+from .db import Base, SessionLocal, engine
+from .models import subscription_day_quantities
 from .routers import account, catalog, customer_auth, delivery, shop
 from .routers.admin import (
     access_control,
@@ -47,6 +48,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logger = logging.getLogger("app")
 
 
+# Tables added after the original schema; made at startup if the database lacks them.
+NEW_TABLES = [subscription_day_quantities.__table__]
+
+
 def _resume_loop(stop: threading.Event) -> None:
     """Every few minutes: pauses whose last day has passed become active again.
     Deliveries already follow the pause dates; this keeps the status right too."""
@@ -64,6 +69,7 @@ def _resume_loop(stop: threading.Event) -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    Base.metadata.create_all(engine, tables=NEW_TABLES)
     stop = threading.Event()
     threading.Thread(target=_resume_loop, args=(stop,), daemon=True).start()
     yield

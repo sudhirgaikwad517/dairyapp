@@ -13,6 +13,7 @@ from ...core.serialize import to_dict
 from ...services.activity_log import log_activity
 from ...services.city_pricing import clean_city, served_cities
 from ...services.customer_code import next_customer_code
+from ...services.daily_delivery import bill_each_delivery
 from .common import csv_response, paginate, perm, total_pages
 
 router = APIRouter()
@@ -172,6 +173,10 @@ def update_customer(id: str, body: Body, db: DB, user: dict = perm("customers", 
     if "deliveryMode" in b:
         customer.delivery_mode = b["deliveryMode"]
     if "customerType" in b:
+        if b["customerType"] not in ("prepaid", "postpaid"):
+            return fail(422, "Customer type must be prepaid or postpaid")
+        if b["customerType"] == "postpaid" and customer.customer_type != "postpaid":
+            bill_each_delivery(db, customer.id)
         customer.customer_type = b["customerType"]
     if "status" in b:
         customer.is_active = truthy(b["status"])

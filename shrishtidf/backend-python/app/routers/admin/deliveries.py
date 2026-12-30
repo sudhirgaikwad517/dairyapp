@@ -1,5 +1,6 @@
 """Delivery boys (full management) and Mark Daily Delivery."""
 import uuid
+from datetime import timedelta
 
 from fastapi import APIRouter, Request
 from sqlalchemy import func, select
@@ -10,7 +11,8 @@ from ...core.dates import format_date_only, india_today, js_date_to_date, parse_
 from ...core.deps import DB, Body
 from ...core.http import fail, guard, js_number, ok, query, respond, truthy
 from ...core.security import hash_password
-from ...services.daily_delivery import due_subscriptions, save_delivery
+from ...services.daily_delivery import DELIVERY_CHARGE, charged_for, due_subscriptions, save_delivery
+from ...services.wallet import lock_wallet, move_money
 from .common import coalesce, csv_response, num0, paginate, perm, total_pages
 
 router = APIRouter()
@@ -226,6 +228,9 @@ def _map_row(row: dict) -> dict:
         "productId": row["product_id"],
         "productName": row["productName"],
         "variantId": row["variant_id"],
+        "planQuantity": row["planQuantity"],
+        "packets": row["packets"],
+        "customerType": row["customerType"],
         "quantityOrdered": ordered,
         "quantityDelivered": float(delivered) if delivered is not None else ordered,
         "pendingQty": float(pending) if pending is not None else 0,
@@ -245,7 +250,6 @@ def _product_label(product, variant) -> str:
 def daily_index(request: Request, db: DB, user: dict = perm("mark_daily_delivery", "view")):
     date_str = query(request, "date") or format_date_only(india_today())
     target = parse_date_only(date_str)
-    only_unmarked = query(request, "unmarked") == "true"
 
     customer_conditions = []
     if query(request, "deliveryBoyId"):
@@ -270,7 +274,7 @@ def daily_index(request: Request, db: DB, user: dict = perm("mark_daily_delivery
         )
     ).all()
 
-    resolved = [] if only_unmarked else due_subscriptions(
+    resolved = due_subscriptions(
         db, target,
         [m.subscriptions.customer_id.in_(customer_ids)],
         [
@@ -298,7 +302,10 @@ def daily_index(request: Request, db: DB, user: dict = perm("mark_daily_delivery
             "productName": _product_label(r.products, r.product_variants),
             "variant_id": r.variant_id,
             "quantityOrdered": r.quantity_ordered,
+            "planQuantity": None,
             "quantityDelivered": r.quantity_delivered,
+            "packets": (r.product_variants.packets if r.product_variants else None) or 1,
+            "customerType": c.customer_type if c else None,
             "pendingQty": r.pending_qty,
             "remark": r.remark,
             "bottlesCollected": r.bottles_collected,
@@ -325,8 +332,11 @@ def daily_index(request: Request, db: DB, user: dict = perm("mark_daily_delivery
             "product_id": s.product_id,
             "productName": _product_label(s.products, s.product_variants),
             "variant_id": s.variant_id,
-            "quantityOrdered": s.quantity,
+            "quantityOrdered": s.due_quantity,
+            "planQuantity": s.quantity,
             "quantityDelivered": None,
+            "packets": (s.product_variants.packets if s.product_variants else None) or 1,
+            "customerType": c.customer_type if c else None,
             "pendingQty": 0,
             "remark": "",
             "bottlesCollected": 0,
@@ -334,7 +344,11 @@ def daily_index(request: Request, db: DB, user: dict = perm("mark_daily_delivery
             "deliveredAt": None,
         })
 
-    data = [_map_row(r) for r in rows]
+    balances = dict(db.execute(
+        select(m.customer_wallets.customer_id, m.customer_wallets.balance)
+        .where(m.customer_wallets.customer_id.in_({r["customer_id"] for r in rows}))
+    ).tuples().all())
+    data = [{**_map_row(r), "walletBalance": int(balances.get(r["customer_id"], 0))} for r in rows]
     if target <= india_today():
         db.commit()  # change requests that have taken effect
     return respond({"success": True, "data": data, "date": date_str})
@@ -347,6 +361,13 @@ def daily_save(body: Body, db: DB, user: dict = perm("mark_daily_delivery", "cre
     if not truthy(date_str) or not isinstance(deliveries, list) or not deliveries:
         return fail(422, "Date and at least one delivery entry are required")
     target = parse_date_only(date_str)
+    if target > india_today():
+        return fail(422, "This day has not come yet, so it can't be marked. You can change its quantity instead.")
+
+    for d in deliveries:
+        for key in ("quantityOrdered", "quantityDelivered"):
+            if d.get(key) is not None and not 0 <= js_number(d[key]) < 10000:  # also rejects NaN
+                return fail(422, "Quantities must be 0 or more")
 
     saved = 0
     for d in deliveries:
@@ -364,7 +385,7 @@ def daily_save(body: Body, db: DB, user: dict = perm("mark_daily_delivery", "cre
             quantity_delivered=quantity_delivered,
             status="delivered" if quantity_delivered > 0 else "not_delivered",
             new_record={
-                "customer_id": d.get("customerId") or sub.customer_id,
+                "customer_id": sub.customer_id,
                 "delivery_boy_id": d.get("deliveryBoyId") or None,
                 "product_id": d.get("productId") or sub.product_id,
                 "variant_id": d.get("variantId") or sub.variant_id,
@@ -375,6 +396,46 @@ def daily_save(body: Body, db: DB, user: dict = perm("mark_daily_delivery", "cre
         saved += 1
 
     return ok({"saved": saved})
+
+
+@router.post("/logistics/daily-deliveries/day-quantity")
+@guard("Server Error")
+def day_quantity_save(body: Body, db: DB, user: dict = perm("mark_daily_delivery", "update")):
+    """Sets how much one customer wants on one day only (half or double tomorrow, say).
+    The plan keeps its own quantity, and sending that quantity removes the change."""
+    if not truthy(body.get("date")) or not truthy(body.get("subscriptionId")):
+        return fail(422, "Date and subscription are required")
+    day, today = parse_date_only(body["date"]), india_today()
+    if not today <= day <= today + timedelta(days=60):
+        return fail(422, "Choose a day from today up to 60 days ahead")
+    sub = db.scalar(select(m.subscriptions).where(m.subscriptions.id == body["subscriptionId"]).with_for_update())
+    if sub is None or sub.status == "cancelled":
+        return fail(404, "Subscription not found")
+    if db.scalar(select(m.delivery_records.id).where(
+        m.delivery_records.subscription_id == sub.id, m.delivery_records.delivery_date == day,
+    ).limit(1)) is not None:
+        return fail(409, "This delivery is already marked. Change its delivered quantity, or unmark it first.")
+
+    quantity = js_number(body.get("quantity"))
+    variant = db.get(m.product_variants, sub.variant_id) if sub.variant_id else None
+    packets = (variant.packets if variant else None) or 1
+    # A 1 L pack of two pouches can be halved; a single pouch can't.
+    if not 0 < quantity <= 1000 or not float(quantity * packets).is_integer():
+        smallest = "0.5, 1, 1.5, 2" if packets == 2 else "1, 2, 3" if packets == 1 else f"steps of 1/{packets}"
+        return fail(422, f"Please enter a quantity in whole packets ({smallest}…)")
+
+    d = m.subscription_day_quantities
+    row = db.scalar(select(d).where(d.subscription_id == sub.id, d.delivery_date == day))
+    if quantity == sub.quantity and not (sub.change_effective_date and sub.change_effective_date <= day):
+        if row is not None:
+            db.delete(row)
+    elif row is None:
+        db.add(d(subscription_id=sub.id, delivery_date=day, quantity=quantity, updated_at=m.utcnow()))
+    else:
+        row.quantity = quantity
+        row.updated_at = m.utcnow()
+    db.commit()
+    return ok({"quantity": quantity})
 
 
 @router.post("/logistics/daily-deliveries/{id}/unmark")
@@ -390,35 +451,24 @@ def daily_unmark(id: str, db: DB, user: dict = perm("mark_daily_delivery", "upda
 
     record_date = record.delivery_date
     sub = record.subscriptions
-    now = m.utcnow()
 
-    # A postpaid delivery that was already billed refunds that charge —
-    # unmarking means it never happened.
-    if sub.wallet_auto_debit and sub.customers and sub.customers.customer_type == "postpaid":
-        billed = int(float(record.quantity_delivered) * float(sub.rate or 0))
-        if billed != 0:
-            wallet = db.scalar(select(m.customer_wallets).where(m.customer_wallets.customer_id == sub.customer_id).with_for_update())
-            if wallet is None:
-                raise LookupError("Wallet not found")  # Prisma's update() threw here
-            new_balance = int(wallet.balance) + billed
-            wallet.balance = new_balance
-            wallet.updated_at = now
-            db.add(m.wallet_transactions(
-                id=str(uuid.uuid4()),
-                customer_id=sub.customer_id,
-                type="credit",
-                amount=billed,
-                balance_after=new_balance,
-                reference_type="subscription_delivery",
-                reference_id=record.id,
-                notes=f"Delivery unmarked, charge reversed: {format_date_only(record_date)}",
-                created_at=now,
-                updated_at=now,
-            ))
+    # Whatever was charged for this delivery goes back — unmarking means it never
+    # happened. Locked first: a correction saved at the same moment is counted too.
+    db.execute(select(m.subscriptions.id).where(m.subscriptions.id == sub.id).with_for_update())
+    if db.scalar(select(m.delivery_records.id).where(m.delivery_records.id == id)) is None:
+        return fail(404, "Delivery record not found")  # a double click already unmarked it
+    charged = charged_for(db, record)
+    if charged != 0:
+        move_money(
+            db, lock_wallet(db, sub.customer_id), charged,
+            reference_type=DELIVERY_CHARGE, reference_id=record.id,
+            notes=f"Delivery unmarked, charge reversed: {format_date_only(record_date)}",
+        )
 
     db.delete(record)
     # Only roll next delivery back if it had actually advanced past this record's date.
-    if sub.next_delivery_date and sub.next_delivery_date != record_date:
+    db.refresh(sub, ["next_delivery_date"])
+    if sub.next_delivery_date and sub.next_delivery_date > record_date:
         sub.next_delivery_date = record_date
     db.commit()
     return respond({"success": True})

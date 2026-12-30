@@ -33,6 +33,7 @@ from ..core.http import (
 )
 from ..services import razorpay
 from ..services.activity_log import log_activity
+from ..services.daily_delivery import day_quantities
 from ..services.cutoff import get_earliest_effective_date
 from ..services.subscription_lifecycle import (
     CHANGE_CHARGE_PENDING,
@@ -479,6 +480,7 @@ def subscriptions_upcoming(request: Request, db: DB):
         .options(selectinload(m.subscriptions.products), selectinload(m.subscriptions.product_variants))
     ).all()
 
+    one_day = day_quantities(db, [s.id for s in subs], today, range_end)
     by_date: dict[str, list] = {}
     for sub in subs:
         day_wise = parse_day_wise_days(sub.day_wise_days)
@@ -502,7 +504,7 @@ def subscriptions_upcoming(request: Request, db: DB):
                     "productName": sub.products.name,
                     "imageUrl": sub.products.image_url,
                     "size": (sub.product_variants.size_label if sub.product_variants else None) or sub.products.size,
-                    "quantity": sub.quantity,
+                    "quantity": one_day.get((sub.id, cursor), sub.quantity),
                 })
             cursor = add_frequency_days(cursor, sub.frequency, day_wise)
             guard_count += 1

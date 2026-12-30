@@ -140,7 +140,7 @@ def daily_run(request: Request, db: DB, auth: dict = DeliveryBoy):
                 "subscription_id": s.id,
                 "customer_id": s.customer_id,
                 "delivery_date": day,
-                "quantity_ordered": s.quantity,
+                "quantity_ordered": s.due_quantity,
                 "quantity_delivered": 0,
                 "status": "pending",
                 "remark": None,
@@ -178,7 +178,7 @@ def mark_delivery(record_id: str, body: Body, db: DB, auth: dict = DeliveryBoy):
                 return fail(409, "This delivery is already marked")
             return fail(404, "This delivery is not on your list for today")
         sub = due[0]
-        ordered = float(sub.quantity)
+        ordered = float(sub.due_quantity)
 
     delivered = 0.0
     if status == "delivered":

@@ -349,6 +349,7 @@ def subscribe(body: Body, db: DB, user: dict = perm("subscribe", "create")):
             start_date=effective_start,
             next_delivery_date=effective_start,
             rate=rate,
+            wallet_auto_debit=not is_prepaid,  # postpaid: the wallet pays as each delivery is marked
             custom_details=item.get("customDetails") or None,
             plan_valid_days=plan_valid_days,
             expires_at=expires_at,

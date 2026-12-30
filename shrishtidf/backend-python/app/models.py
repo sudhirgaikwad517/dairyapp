@@ -6,8 +6,8 @@ Prisma's `include: { hubs: true }` is `customer.hubs` here. Import this
 module as `m` (`from app import models as m`) so local variables like
 `customers` never shadow a model class.
 
-Nothing here creates or migrates tables — the schema is owned by the
-existing database. Relationships are read-only; writes always set the
+Nothing here migrates tables — the schema is owned by the existing
+database; main.py only creates the few in NEW_TABLES when they are missing. Relationships are read-only; writes always set the
 foreign-key column directly, as the Node code did.
 """
 from datetime import datetime, timezone
@@ -297,6 +297,15 @@ class delivery_records(Base):
     delivery_boys = one("delivery_boys", "delivery_records.delivery_boy_id")
     products = one("products", "delivery_records.product_id")
     product_variants = one("product_variants", "delivery_records.variant_id")
+
+
+class subscription_day_quantities(Base):
+    """A different quantity for one day only; the plan itself stays as it is."""
+    __tablename__ = "subscription_day_quantities"
+    subscription_id = Column(Uuid(), ForeignKey("subscriptions.id", ondelete="CASCADE"), primary_key=True)
+    delivery_date = Column(Date, primary_key=True)
+    quantity = Column(Numeric(6, 2), nullable=False)
+    updated_at = Column(Ts())
 
 
 class delivery_slots(Base):
