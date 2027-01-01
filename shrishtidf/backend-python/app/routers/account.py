@@ -44,10 +44,8 @@ from ..services.cutoff import get_earliest_effective_date
 from ..services.subscription_lifecycle import (
     CHANGE_CHARGE_PENDING,
     SUBSCRIPTION_FREQUENCIES,
-    add_frequency_days,
     day_wise_input,
     end_pause,
-    is_paused_on,
     parse_day_wise_days,
     promote_pending_if_due,
     start_pause,
@@ -139,7 +137,6 @@ def subscriptions_index(request: Request, db: DB):
             "rate": sub.rate,
             "startDate": sub.start_date,
             "endDate": sub.expires_at,
-            "nextDeliveryDate": sub.next_delivery_date,
             "pausedFrom": sub.paused_from,
             "pausedUntil": sub.paused_until,
             "walletAutoDebit": sub.wallet_auto_debit,
@@ -154,7 +151,11 @@ def subscriptions_index(request: Request, db: DB):
             } if slot else None,
             "createdAt": sub.created_at,
         })
-        # Last, as it applies pending changes to look ahead (never committed here).
+        # Last, as these apply pending changes to look ahead (never committed here).
+        # The stored date waits on the last unmarked delivery, so it can be long past.
+        tomorrow = today + timedelta(days=1)
+        upcoming = next(deliveries_between(db, sub, tomorrow, last_day_to_change(sub, today)), None)
+        result[-1]["nextDeliveryDate"] = upcoming and upcoming[0]
         # Only when paid per delivery: a prepaid plan's price is already settled.
         options = day_change_options(db, sub, earliest, today) if billed_per_delivery(sub, customer) else None
         result[-1]["dayChanges"] = options
