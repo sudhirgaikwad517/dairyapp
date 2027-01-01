@@ -9,7 +9,11 @@ import 'package:intl/intl.dart';
 
 String formatDay(String date) => DateFormat('EEE, dd MMM').format(DateTime.parse(date));
 
-/// Asks how much the customer wants, and whether for one delivery or all of them.
+String formatDays(String from, String to) => from == to ? formatDay(from) : '${formatDay(from)} to ${formatDay(to)}';
+
+enum _When { nextDay, someDays, always }
+
+/// Asks how much the customer wants, and whether for the next day, some days or always.
 /// Closes with the message to show once it is saved.
 class ChangeQuantitySheet extends ConsumerStatefulWidget {
   final SubscriptionModel subscription;
@@ -29,21 +33,45 @@ class ChangeQuantitySheet extends ConsumerStatefulWidget {
 }
 
 class _ChangeQuantitySheetState extends ConsumerState<ChangeQuantitySheet> {
-  late final OneDayDelivery? _oneDay = widget.subscription.oneDay;
-  late bool _onlyOneDay = _oneDay != null;
+  late final DayChanges? _days = widget.subscription.dayChanges;
+  late _When _when = _days != null ? _When.nextDay : _When.always;
+  DateTimeRange? _range;
   late double _quantity = _current;
   bool _saving = false;
   String? _error;
 
-  double get _step => _onlyOneDay ? 1 / _oneDay!.packets : 1;
-  double get _current =>
-      _onlyOneDay ? _oneDay!.quantity : (widget.subscription.pendingQuantity ?? widget.subscription.quantity).toDouble();
+  double get _step => _when == _When.always ? 1 : 1 / _days!.packets;
+  double get _current => switch (_when) {
+        _When.nextDay => _days!.nextQuantity,
+        _When.someDays => _days!.planQuantity,
+        _When.always => (widget.subscription.pendingQuantity ?? widget.subscription.quantity).toDouble(),
+      };
 
-  void _choose(bool onlyOneDay) => setState(() {
-        _onlyOneDay = onlyOneDay;
+  /// Some of the chosen days may already differ from the plan, so there any quantity can be saved.
+  bool get _canSave => _when == _When.someDays ? _range != null : _quantity != _current;
+
+  Future<void> _choose(_When when) async {
+    DateTimeRange? range;
+    if (when == _When.someDays) {
+      range = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime.parse(_days!.earliest),
+        lastDate: DateTime.parse(_days.latest),
+        initialDateRange: _range,
+        helpText: 'Choose days',
+        saveText: 'Done',
+      );
+      if (range == null || !mounted) return;
+    }
+    setState(() {
+      if (when != _when) {
+        _when = when;
         _quantity = _current;
-        _error = null;
-      });
+      }
+      _range = range ?? _range;
+      _error = null;
+    });
+  }
 
   Future<void> _save() async {
     setState(() {
@@ -55,9 +83,12 @@ class _ChangeQuantitySheetState extends ConsumerState<ChangeQuantitySheet> {
     String? failure;
     String? done;
 
-    if (_onlyOneDay) {
-      failure = await controller.changeOneDay(id, _oneDay!.date, _quantity);
-      done = 'Saved: ${formatQuantity(_quantity)} on ${formatDay(_oneDay.date)} only';
+    if (_when != _When.always) {
+      final day = DateFormat('yyyy-MM-dd');
+      final from = _when == _When.nextDay ? _days!.earliest : day.format(_range!.start);
+      final to = _when == _When.nextDay ? from : day.format(_range!.end);
+      failure = await controller.changeDays(id, from, to, _quantity);
+      done = 'Saved: ${formatQuantity(_quantity)} on ${formatDays(from, to)} only';
     } else {
       var result = await controller.changeQuantity(id, _quantity.toInt());
       if (result.confirmCharge != null) {
@@ -115,10 +146,18 @@ class _ChangeQuantitySheetState extends ConsumerState<ChangeQuantitySheet> {
               style: TextStyles.regular.copyWith(fontSize: 13, color: AppColors.clrGrey757575),
             ),
             const SizedBox(height: 16),
-            if (_oneDay != null) ...[
-              _choice('Only ${formatDay(_oneDay.date)}', 'Your plan stays the same after that', true),
+            if (_days != null) ...[
+              _choice(_When.nextDay, 'Only ${formatDay(_days.earliest)}', 'Your plan stays the same after that'),
               const SizedBox(height: 8),
-              _choice('Every delivery', 'Changes your plan from the next delivery', false),
+              _choice(
+                _When.someDays,
+                _range == null
+                    ? 'Choose days'
+                    : formatDays(_range!.start.toIso8601String(), _range!.end.toIso8601String()),
+                _range == null ? '2, 3 or more days from the calendar' : 'Tap to choose other days',
+              ),
+              const SizedBox(height: 8),
+              _choice(_When.always, 'Every delivery', 'Changes your plan from the next delivery'),
               const SizedBox(height: 16),
             ],
             Row(
@@ -150,7 +189,7 @@ class _ChangeQuantitySheetState extends ConsumerState<ChangeQuantitySheet> {
                   foregroundColor: AppColors.clrWhiteFFFFFF,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                onPressed: _saving || _quantity == _current ? null : _save,
+                onPressed: _saving || !_canSave ? null : _save,
                 child: Text(_saving ? 'Saving...' : 'Save'),
               ),
             ),
@@ -160,14 +199,14 @@ class _ChangeQuantitySheetState extends ConsumerState<ChangeQuantitySheet> {
     );
   }
 
-  Widget _choice(String title, String subtitle, bool onlyOneDay) {
-    final selected = _onlyOneDay == onlyOneDay;
+  Widget _choice(_When when, String title, String subtitle) {
+    final selected = _when == when;
     return Semantics(
       button: true,
       selected: selected,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: _saving || selected ? null : () => _choose(onlyOneDay),
+        onTap: _saving || (selected && when != _When.someDays) ? null : () => _choose(when),
         child: Container(
           width: double.infinity,
           padding: const EdgeInsets.all(12),

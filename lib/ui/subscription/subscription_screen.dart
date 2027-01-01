@@ -21,10 +21,20 @@ class _SubscriptionScreenConsumerState extends ConsumerState<SubscriptionScreen>
   int selectedStatusIndex = 0;
   final List<String> statusFilters = ["Active", "Paused", "Cancelled"];
 
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     Future.microtask(() => ref.read(subscriptionProvider).loadSubscriptions());
+    // The dairy may have changed the plan while the app was in the background.
+    _lifecycle = AppLifecycleListener(onResume: () => ref.read(subscriptionProvider).loadSubscriptions());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   List<SubscriptionModel> _visible(SubscriptionController controller) {
@@ -266,13 +276,8 @@ class _SubscriptionScreenConsumerState extends ConsumerState<SubscriptionScreen>
               style: TextStyles.regular.copyWith(fontSize: 11, color: AppColors.clrGrey757575),
             ),
           ],
-          if (subscription.oneDay?.isChanged ?? false) ...[
-            const SizedBox(height: 8),
-            CommonText(
-              data: 'Only on ${formatDay(subscription.oneDay!.date)}: Qty ${formatQuantity(subscription.oneDay!.quantity)}',
-              style: TextStyles.medium.copyWith(fontSize: 12, color: AppColors.clr6156F1),
-            ),
-          ],
+          for (final change in subscription.dayChanges?.changes ?? const <DaysQuantity>[])
+            _dayChange(subscription, change, controller),
           if (!subscription.isCancelled) ...[
             const SizedBox(height: 14),
             _actionButton(
@@ -334,6 +339,37 @@ class _SubscriptionScreenConsumerState extends ConsumerState<SubscriptionScreen>
           ],
         ],
       ),
+    );
+  }
+
+  Widget _dayChange(SubscriptionModel subscription, DaysQuantity change, SubscriptionController controller) {
+    // Days already locked in stay as they are; "yyyy-MM-dd" compares in date order.
+    final earliest = subscription.dayChanges!.earliest;
+    final from = change.from.compareTo(earliest) < 0 ? earliest : change.from;
+    return Row(
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: CommonText(
+              data: '${formatDays(change.from, change.to)}: Qty ${formatQuantity(change.quantity)}',
+              style: TextStyles.medium.copyWith(fontSize: 12, color: AppColors.clr6156F1),
+            ),
+          ),
+        ),
+        if (from.compareTo(change.to) <= 0)
+          TextButton(
+            onPressed: controller.isUpdating
+                ? null
+                : () => _confirmAndRun(
+                      title: 'Remove this change?',
+                      message: '${formatDays(from, change.to)} will go back to Qty ${formatQuantity(subscription.dayChanges!.planQuantity)}.',
+                      confirmLabel: 'Remove',
+                      action: () => controller.changeDays(subscription.id, from, change.to, subscription.dayChanges!.planQuantity),
+                    ),
+            child: const Text('Remove'),
+          ),
+      ],
     );
   }
 

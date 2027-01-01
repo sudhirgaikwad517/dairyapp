@@ -17,6 +17,7 @@ class UpcomingOrderScreen extends StatefulWidget {
 
 class _UpcomingOrderScreenState extends State<UpcomingOrderScreen> with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  late final AppLifecycleListener _lifecycle;
   List<UpcomingDeliveryDay> _upcoming = [];
   List<DeliveryHistoryEntry> _history = [];
   bool _isLoading = true;
@@ -26,10 +27,12 @@ class _UpcomingOrderScreenState extends State<UpcomingOrderScreen> with SingleTi
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _load();
+    _lifecycle = AppLifecycleListener(onResume: _load);
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _tabController.dispose();
     super.dispose();
   }

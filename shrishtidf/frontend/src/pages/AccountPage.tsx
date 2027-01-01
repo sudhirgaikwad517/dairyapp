@@ -14,7 +14,7 @@ import {
   fetchSubscriptions,
   fetchWallet,
   pauseSubscription,
-  changeDayQuantity,
+  changeDaysQuantity,
   requestSubscriptionChange,
   resumeSubscription,
   topUpWallet,
@@ -496,7 +496,7 @@ export function AccountPage() {
                     )}
                     {sub.status !== "cancelled" && (
                       <div className="flex items-center gap-2 mt-2">
-                        <span className="text-xs text-muted-foreground">{sub.oneDay ? "Every delivery" : "Qty"}</span>
+                        <span className="text-xs text-muted-foreground">{sub.dayChanges ? "Every delivery" : "Qty"}</span>
                         <button
                           type="button"
                           className="h-6 w-6 rounded-full border border-border flex items-center justify-center disabled:opacity-40"
@@ -547,17 +547,16 @@ export function AccountPage() {
                         )}
                       </div>
                     )}
-                    {sub.oneDay && (
-                      <OneDayQuantity
-                        key={`${sub.oneDay.date}-${sub.oneDay.quantity}`}
-                        day={sub.oneDay}
-                        onSave={async (quantity) => {
-                          const day = sub.oneDay!.date;
-                          const result = await changeDayQuantity(sub.id, day, quantity);
+                    {sub.dayChanges && (
+                      <SomeDaysQuantity
+                        key={sub.dayChanges.earliest}
+                        days={sub.dayChanges}
+                        onSave={async (from, to, quantity) => {
+                          const result = await changeDaysQuantity(sub.id, from, to, quantity);
                           setChangeMessage((m) => ({
                             ...m,
                             [sub.id]: result.ok
-                              ? `Saved — quantity ${quantity} on ${formatDate(day)} only.`
+                              ? `Saved — quantity ${quantity} on ${formatDays(from, to)}.`
                               : result.message || "Unable to save change.",
                           }));
                           setSubscriptions(await fetchSubscriptions());
@@ -595,42 +594,71 @@ export function AccountPage() {
   );
 }
 
-/** More or less milk on the next delivery alone, in whole packets. */
-function OneDayQuantity({
-  day,
+function formatDays(from: string, to: string) {
+  return from === to ? formatDate(from) : `${formatDate(from)} to ${formatDate(to)}`;
+}
+
+/** More or less milk on one or more days, in whole packets; the plan stays as it is. */
+function SomeDaysQuantity({
+  days,
   onSave,
 }: {
-  day: NonNullable<SubscriptionItem["oneDay"]>;
-  onSave: (quantity: number) => Promise<void>;
+  days: NonNullable<SubscriptionItem["dayChanges"]>;
+  onSave: (from: string, to: string, quantity: number) => Promise<void>;
 }) {
-  const [quantity, setQuantity] = useState(day.quantity);
+  const [from, setFrom] = useState(days.earliest);
+  const [to, setTo] = useState(days.earliest);
+  const [quantity, setQuantity] = useState(days.planQuantity);
   const [saving, setSaving] = useState(false);
-  const step = 1 / day.packets;
+  const step = 1 / days.packets;
   const button = "h-6 w-6 rounded-full border border-border flex items-center justify-center disabled:opacity-40";
+  const input = "rounded-md border border-border bg-background px-2 py-1 text-xs";
+  const validDays = from >= days.earliest && from <= to && to <= days.latest;
+
+  const save = async (first: string, last: string, value: number) => {
+    setSaving(true);
+    await onSave(first, last, value);
+    setSaving(false);
+  };
+
   return (
-    <div className="flex items-center gap-2 mt-2">
-      <span className="text-xs text-muted-foreground">Only {formatDate(day.date)}</span>
-      <button type="button" aria-label="Less on this day" className={button} disabled={saving || quantity <= step} onClick={() => setQuantity(quantity - step)}>
-        <Minus className="h-3 w-3" />
-      </button>
-      <span className="w-6 text-center font-semibold">{quantity}</span>
-      <button type="button" aria-label="More on this day" className={button} disabled={saving} onClick={() => setQuantity(quantity + step)}>
-        <Plus className="h-3 w-3" />
-      </button>
-      {quantity !== day.quantity && (
-        <button
-          type="button"
-          disabled={saving}
-          className="text-xs font-semibold text-primary ml-1"
-          onClick={async () => {
-            setSaving(true);
-            await onSave(quantity);
-            setSaving(false);
+    <div className="mt-3 border-t border-border pt-2">
+      <p className="text-xs text-muted-foreground">Only for some days</p>
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <input
+          type="date" aria-label="First day" className={input} min={days.earliest} max={days.latest} value={from}
+          onChange={(e) => {
+            setFrom(e.target.value);
+            if (e.target.value > to) setTo(e.target.value);
           }}
-        >
-          {saving ? "Saving..." : "Save for this day"}
+        />
+        <span className="text-xs text-muted-foreground">to</span>
+        <input type="date" aria-label="Last day" className={input} min={from} max={days.latest} value={to} onChange={(e) => setTo(e.target.value)} />
+        <button type="button" aria-label="Less on these days" className={button} disabled={saving || quantity <= step} onClick={() => setQuantity(quantity - step)}>
+          <Minus className="h-3 w-3" />
         </button>
-      )}
+        <span className="w-6 text-center font-semibold">{quantity}</span>
+        <button type="button" aria-label="More on these days" className={button} disabled={saving} onClick={() => setQuantity(quantity + step)}>
+          <Plus className="h-3 w-3" />
+        </button>
+        <button type="button" disabled={saving || !validDays} className="text-xs font-semibold text-primary disabled:opacity-40" onClick={() => save(from, to, quantity)}>
+          {saving ? "Saving..." : "Save for these days"}
+        </button>
+      </div>
+      {days.changes.map((change) => {
+        // Days already locked in stay as they are.
+        const first = change.from < days.earliest ? days.earliest : change.from;
+        return (
+          <p key={change.from} className="mt-1 text-xs text-primary">
+            {formatDays(change.from, change.to)}: quantity {change.quantity}
+            {first <= change.to && (
+              <button type="button" disabled={saving} className="ml-2 font-semibold underline" onClick={() => save(first, change.to, days.planQuantity)}>
+                Remove
+              </button>
+            )}
+          </p>
+        );
+      })}
     </div>
   );
 }

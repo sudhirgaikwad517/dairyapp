@@ -16,6 +16,7 @@ from .subscription_lifecycle import (
 )
 from .wallet import lock_wallet, move_money
 
+CHANGE_DAYS_AHEAD = 60  # how far ahead a few days' quantity can be changed
 DELIVERY_CHARGE = "subscription_delivery"  # wallet_transactions.reference_type; reference_id is the delivery record
 
 
@@ -66,18 +67,62 @@ def billed_per_delivery(sub: "m.subscriptions", customer: "m.customers") -> bool
     return bool(sub.wallet_auto_debit and customer and customer.customer_type == "postpaid")
 
 
-def next_day_to_change(db: Session, sub: "m.subscriptions", earliest: date) -> date | None:
-    """The first delivery, from `earliest`, whose quantity can still be changed; None
-    if there is none in the next two weeks. Expects changes due by then to be applied."""
-    last = earliest + timedelta(days=13)
+def deliveries_between(db: Session, sub: "m.subscriptions", start: date, end: date):
+    """Yields (day, quantity) for each delivery from `start` to `end`. Changes waiting
+    to start are applied to `sub` as their day is reached, so the caller must roll back."""
     v = m.vacations
     holidays = db.execute(
-        select(v.from_date, v.to_date).where(v.customer_id == sub.customer_id, v.from_date <= last, v.to_date >= earliest)
+        select(v.from_date, v.to_date).where(v.customer_id == sub.customer_id, v.from_date <= end, v.to_date >= start)
     ).tuples().all()
-    if sub.status not in ("active", "paused"):
+    own = day_quantities(db, [sub.id], start, end)
+    for day in (start + timedelta(days=i) for i in range((end - start).days + 1)):
+        promote_pending_if_due(db, sub, day)
+        if sub.status in ("active", "paused") and is_due_on(sub, day, holidays):
+            yield day, own.get((sub.id, day), sub.quantity)
+
+
+def last_day_to_change(sub: "m.subscriptions", today: date) -> date:
+    last = today + timedelta(days=CHANGE_DAYS_AHEAD)
+    return min(last, sub.expires_at) if sub.expires_at else last
+
+
+def day_change_options(db: Session, sub: "m.subscriptions", earliest: date, today: date) -> dict | None:
+    """What the "change for some days" screens need, or None without a delivery to
+    change. Looks ahead like `deliveries_between`, so the caller must roll back."""
+    last = last_day_to_change(sub, today)
+    first = next(deliveries_between(db, sub, earliest, last), None)
+    if first is None:
         return None
-    days = (earliest + timedelta(days=i) for i in range(14))
-    return next((day for day in days if is_due_on(sub, day, holidays)), None)
+    changes: list[dict] = []
+    for (_, day), quantity in sorted(day_quantities(db, [sub.id], today, last).items(), key=lambda c: c[0][1]):
+        if changes and changes[-1]["quantity"] == quantity and changes[-1]["to"] == day - timedelta(days=1):
+            changes[-1]["to"] = day
+        else:
+            changes.append({"from": day, "to": day, "quantity": quantity})
+    return {
+        "earliest": first[0].isoformat(),
+        "latest": last.isoformat(),
+        "nextQuantity": first[1],
+        "planQuantity": sub.quantity,
+        # Quantities go in whole packets: a 1 L pack of two can be halved.
+        "packets": (sub.product_variants.packets if sub.product_variants else None) or 1,
+        "changes": [{**c, "from": c["from"].isoformat(), "to": c["to"].isoformat()} for c in changes],
+    }
+
+
+def set_days_quantity(db: Session, sub: "m.subscriptions", start: date, end: date, quantity: float) -> str | None:
+    """`set_day_quantity` for every day from `start` to `end`. Lock `sub` first.
+    Returns what is wrong (then roll back), or None. Does not commit."""
+    look_ahead = db.begin_nested()
+    delivers = next(deliveries_between(db, sub, start, end), None) is not None
+    look_ahead.rollback()
+    if not delivers:
+        return "There is no delivery on the chosen days."
+    for i in range((end - start).days + 1):
+        problem = set_day_quantity(db, sub, start + timedelta(days=i), quantity)
+        if problem:
+            return problem
+    return None
 
 
 def set_day_quantity(db: Session, sub: "m.subscriptions", day: date, quantity: float) -> str | None:

@@ -29,8 +29,14 @@ export type SubscriptionItem = {
   hasPendingChange?: boolean;
   pendingQuantity?: number | null;
   changeEffectiveDate?: string | null;
-  /** The next delivery whose quantity can be changed for that day alone; null when none can. */
-  oneDay?: { date: string; quantity: number; planQuantity: number; packets: number } | null;
+  /** For changing the quantity on some days only; null when that isn't possible. */
+  dayChanges?: {
+    earliest: string;
+    latest: string;
+    planQuantity: number;
+    packets: number;
+    changes: { from: string; to: string; quantity: number }[];
+  } | null;
 };
 
 export async function fetchWallet(): Promise<WalletSummary | null> {
@@ -102,14 +108,14 @@ export async function cancelSubscription(id: string): Promise<boolean> {
   return json.success;
 }
 
-/** Changes the delivery on `date` only; the plan stays as it is. */
-export async function changeDayQuantity(id: string, date: string, quantity: number): Promise<{ ok: boolean; message?: string }> {
+/** Changes the deliveries from `from` to `to` only; the plan's own quantity takes a change back. */
+export async function changeDaysQuantity(id: string, from: string, to: string, quantity: number): Promise<{ ok: boolean; message?: string }> {
   try {
     const res = await fetch(API_ROUTES.subscriptionDayQuantity(id), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       ...fetchOptions,
-      body: JSON.stringify({ date, quantity }),
+      body: JSON.stringify({ from, to, quantity }),
     });
     const json = (await res.json()) as { success: boolean; message?: string };
     return { ok: json.success, message: json.message };

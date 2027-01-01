@@ -83,8 +83,8 @@ class SubscriptionController extends ChangeNotifier {
             razorpaySignature: razorpaySignature,
           ));
 
-  Future<String?> changeOneDay(String id, String date, double quantity) =>
-      _run(() => _repository.changeOneDay(id, date, quantity));
+  Future<String?> changeDays(String id, String from, String to, double quantity) =>
+      _run(() => _repository.changeDays(id, from, to, quantity));
 
   Future<QuantityChangeResult> changeQuantity(String id, int quantity, {int? confirmCharge}) async {
     late QuantityChangeResult result;

@@ -35,9 +35,10 @@ from ..services import razorpay
 from ..services.activity_log import log_activity
 from ..services.daily_delivery import (
     billed_per_delivery,
-    day_quantities,
-    next_day_to_change,
-    set_day_quantity,
+    day_change_options,
+    deliveries_between,
+    last_day_to_change,
+    set_days_quantity,
 )
 from ..services.cutoff import get_earliest_effective_date
 from ..services.subscription_lifecycle import (
@@ -116,6 +117,9 @@ def subscriptions_index(request: Request, db: DB):
     ).all()
 
     _, earliest = get_earliest_effective_date(db)
+    today = india_today()
+    if any([promote_pending_if_due(db, sub, today) for sub in rows]):
+        db.commit()  # changes whose day has come
     result = []
     for sub in rows:
         days = parse_day_wise_days(sub.day_wise_days)
@@ -151,26 +155,17 @@ def subscriptions_index(request: Request, db: DB):
             "createdAt": sub.created_at,
         })
         # Last, as it applies pending changes to look ahead (never committed here).
-        result[-1]["oneDay"] = _one_day(db, sub, customer, earliest)
+        # Only when paid per delivery: a prepaid plan's price is already settled.
+        options = day_change_options(db, sub, earliest, today) if billed_per_delivery(sub, customer) else None
+        result[-1]["dayChanges"] = options
+        # App 1.0.1 knows only this one.
+        result[-1]["oneDay"] = options and {
+            "date": options["earliest"],
+            "quantity": options["nextQuantity"],
+            "planQuantity": options["planQuantity"],
+            "packets": options["packets"],
+        }
     return ok({"subscriptions": result})
-
-
-def _one_day(db, sub, customer, earliest) -> dict | None:
-    """The next delivery whose quantity the customer can change for that day alone.
-    Only when paid per delivery: a prepaid plan's price is already settled."""
-    if not billed_per_delivery(sub, customer):
-        return None
-    promote_pending_if_due(db, sub, earliest)
-    day = next_day_to_change(db, sub, earliest)
-    if day is None:
-        return None
-    return {
-        "date": format_date_only(day),
-        "quantity": day_quantities(db, [sub.id], day, day).get((sub.id, day), sub.quantity),
-        "planQuantity": sub.quantity,
-        # Quantities go in whole packets: a 1 L pack of two can be halved.
-        "packets": (sub.product_variants.packets if sub.product_variants else None) or 1,
-    }
 
 
 def _quote_failure(result: QuoteFailure):
@@ -427,7 +422,8 @@ def subscriptions_change_request(id: str, request: Request, body: Body, db: DB):
 @router.post("/subscriptions/{id}/day-quantity")
 @guard("Internal error")
 def subscriptions_day_quantity(id: str, request: Request, body: Body, db: DB):
-    """More or less on one day only; the plan stays as it is."""
+    """More or less on some days only (`from`..`to`, or a single `date`); the plan
+    stays as it is. Sending the plan's own quantity takes the change back."""
     customer = current_customer(db, request)
     try:
         _own_subscription(db, id, customer.id)
@@ -437,40 +433,37 @@ def subscriptions_day_quantity(id: str, request: Request, body: Body, db: DB):
         select(m.subscriptions).where(m.subscriptions.id == id).with_for_update().execution_options(populate_existing=True)
     )
     if not billed_per_delivery(sub, customer):
-        return fail(422, "This plan is already paid for, so one day can't be changed here. Please contact us.", "PREPAID_PLAN")
-    if not truthy(body.get("date")):
-        return fail(422, "Please choose a day")
-    day = parse_date_only(body["date"])
+        return fail(422, "This plan is already paid for, so single days can't be changed here. Please contact us.", "PREPAID_PLAN")
+    first, last = body.get("from") or body.get("date"), body.get("to") or body.get("date")
+    if not truthy(first) or not truthy(last):
+        return fail(422, "Please choose the days")
+    start, end = parse_date_only(first), parse_date_only(last)
+    today = india_today()
     _, earliest = get_earliest_effective_date(db)
-    if day < earliest:
-        return fail(422, "It is too late to change this delivery. Please refresh to see the next one.", "TOO_LATE")
-    promote_pending_if_due(db, sub, india_today())
+    if start < earliest:
+        return fail(422, f"It is too late to change {format_date_only(start)}. Please start from {format_date_only(earliest)}.", "TOO_LATE")
+    if not start <= end <= last_day_to_change(sub, today):
+        return fail(422, f"Please choose days up to {format_date_only(last_day_to_change(sub, today))}.", "INVALID_DAYS")
+
+    promote_pending_if_due(db, sub, today)
     quantity = js_number(body.get("quantity"))
-
-    # Look at that day with any change due by then applied, without keeping it.
-    look_ahead = db.begin_nested()
-    promote_pending_if_due(db, sub, earliest)
-    allowed = next_day_to_change(db, sub, earliest)
-    look_ahead.rollback()
-    if day != allowed:
-        return fail(422, "There is no delivery to change on this day. Please refresh to see the next one.", "NO_DELIVERY")
-
-    problem = set_day_quantity(db, sub, day, quantity)
+    problem = set_days_quantity(db, sub, start, end, quantity)
     if problem:
         return fail(422, problem, "INVALID_QUANTITY")
     db.commit()
 
+    days = format_date_only(start) + (f" to {format_date_only(end)}" if end > start else "")
     log_activity(
         db,
         type="change_request",
         subtype="change_request",
         title="Change Request",
-        message=f"{_display_name(customer)} asked for quantity {quantity:g} on {format_date_only(day)} only.",
+        message=f"{_display_name(customer)} asked for quantity {quantity:g} on {days} only.",
         customer_id=customer.id,
         subscription_id=id,
-        effective_date=day,
+        effective_date=start,
     )
-    return ok({"date": format_date_only(day), "quantity": quantity})
+    return ok({"from": format_date_only(start), "to": format_date_only(end), "quantity": quantity})
 
 
 @router.post("/subscriptions/{id}/pause")
@@ -536,9 +529,8 @@ def subscriptions_resume(id: str, request: Request, db: DB):
 @router.get("/subscriptions/upcoming")
 @guard()
 def subscriptions_upcoming(request: Request, db: DB):
-    """"Upcoming Order" tab — projects each active subscription's next deliveries
-    forward from its `next_delivery_date`, the same field the admin daily
-    delivery workflow keeps up to date, so this never drifts from reality."""
+    """"Upcoming Order" tab — the same rules (holidays, pauses, waiting changes, one-day
+    quantities) that decide each day's delivery list, so the two never differ."""
     customer = current_customer(db, request)
     raw_days = query(request, "days")
     requested = js_number(raw_days) if raw_days is not None else float("nan")
@@ -555,34 +547,18 @@ def subscriptions_upcoming(request: Request, db: DB):
         .options(selectinload(m.subscriptions.products), selectinload(m.subscriptions.product_variants))
     ).all()
 
-    one_day = day_quantities(db, [s.id for s in subs], today, range_end)
     by_date: dict[str, list] = {}
     for sub in subs:
-        day_wise = parse_day_wise_days(sub.day_wise_days)
-        cursor = sub.next_delivery_date or sub.start_date
-        if cursor is None:
-            continue
-
-        guard_count = 0
-        while cursor < today and guard_count < 2000:
-            cursor = add_frequency_days(cursor, sub.frequency, day_wise)
-            guard_count += 1
-
-        guard_count = 0
-        while cursor <= range_end and guard_count < 2000:
-            if sub.expires_at and cursor > sub.expires_at:
-                break
-            if not is_paused_on(sub, cursor):
-                by_date.setdefault(format_date_only(cursor), []).append({
-                    "subscriptionId": sub.id,
-                    "productId": sub.product_id,
-                    "productName": sub.products.name,
-                    "imageUrl": sub.products.image_url,
-                    "size": (sub.product_variants.size_label if sub.product_variants else None) or sub.products.size,
-                    "quantity": one_day.get((sub.id, cursor), sub.quantity),
-                })
-            cursor = add_frequency_days(cursor, sub.frequency, day_wise)
-            guard_count += 1
+        # Never committed: this looks ahead past changes that haven't started.
+        for day, quantity in deliveries_between(db, sub, today, range_end):
+            by_date.setdefault(format_date_only(day), []).append({
+                "subscriptionId": sub.id,
+                "productId": sub.product_id,
+                "productName": sub.products.name,
+                "imageUrl": sub.products.image_url,
+                "size": (sub.product_variants.size_label if sub.product_variants else None) or sub.products.size,
+                "quantity": quantity,
+            })
 
     return ok({"days": [{"date": d, "items": by_date[d]} for d in sorted(by_date)]})
 

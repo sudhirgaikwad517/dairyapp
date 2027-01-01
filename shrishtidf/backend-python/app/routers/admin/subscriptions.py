@@ -19,6 +19,7 @@ from ...core.http import fail, guard, js_number, js_round, ok, query, truthy
 from ...services.activity_log import log_activity
 from ...services.city_pricing import DEFAULT_CITY, city_matches, customer_city
 from ...services.cutoff import get_earliest_effective_date
+from ...services.daily_delivery import day_change_options, last_day_to_change, set_days_quantity
 from ...services.subscription_lifecycle import (
     SUBSCRIPTION_FREQUENCIES,
     day_wise_input,
@@ -69,6 +70,7 @@ def map_subscription_row(s) -> dict:
         "expiresAt": s.expires_at,
         "hasPendingChange": bool(s.change_effective_date),
         "changeEffectiveDate": s.change_effective_date,
+        "pendingQuantity": s.pending_quantity,
         "status": "expired" if is_expired else s.status,
         "createdAt": s.created_at,
     }
@@ -510,6 +512,46 @@ def request_change(id: str, body: Body, db: DB, user: dict = perm("change_reques
     return ok({"subscription": map_subscription_row(sub), "effectiveFrom": format_date_only(earliest)})
 
 
+@router.post("/subscriptions/{id}/day-quantity")
+@guard("Server Error")
+def change_days(id: str, body: Body, db: DB, user: dict = perm("change_request", "create")):
+    """A different quantity from `from` to `to` only; the plan stays as it is. Sending
+    the plan's own quantity takes the change back. Never charged to a prepaid wallet."""
+    if not truthy(body.get("from")) or not truthy(body.get("to")):
+        return fail(422, "Please choose the days")
+    start, end, today = parse_date_only(body["from"]), parse_date_only(body["to"]), india_today()
+    sub = db.scalar(select(m.subscriptions).where(m.subscriptions.id == id).with_for_update())
+    if sub is None:
+        return fail(404, "Subscription not found")
+    if sub.status not in ("active", "paused"):
+        return fail(422, "Only a running subscription can be changed")
+    last = last_day_to_change(sub, today)
+    if not today <= start <= end <= last:
+        return fail(422, f"Choose days from {format_date_only(today)} to {format_date_only(last)}, first day first")
+
+    promote_pending_if_due(db, sub, today)
+    quantity = js_number(body.get("quantity"))
+    problem = set_days_quantity(db, sub, start, end, quantity)
+    if problem:
+        return fail(422, problem)
+    db.commit()
+
+    sub = _load(db, id)
+    days = format_date_only(start) + (f" to {format_date_only(end)}" if end > start else "")
+    log_activity(
+        db,
+        type="change_request",
+        subtype="change_request",
+        title="Change Request (Admin)",
+        message=f"Admin set quantity {quantity:g} for {_product_name(sub)} on {days} only.",
+        customer_id=sub.customer_id,
+        subscription_id=sub.id,
+        effective_date=start,
+        actor="admin",
+    )
+    return ok({"from": format_date_only(start), "to": format_date_only(end), "quantity": quantity})
+
+
 @router.patch("/subscriptions/{id}/pause")
 @guard("Server Error")
 def pause(id: str, body: Body, db: DB, user: dict = perm("subscriptions", "update")):
@@ -607,7 +649,10 @@ def show(id: str, db: DB, user: dict = perm("subscriptions", "view")):
     sub = db.scalar(select(m.subscriptions).where(m.subscriptions.id == id).options(*subscription_options()))
     if sub is None:
         return fail(404, "Subscription not found")
-    return ok(map_subscription_row(sub))
+    row = map_subscription_row(sub)
+    today = india_today()
+    row["dayChanges"] = day_change_options(db, sub, today, today)  # looks ahead; not committed
+    return ok(row)
 
 
 @router.get("/subscriptions")

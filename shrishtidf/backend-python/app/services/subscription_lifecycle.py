@@ -205,6 +205,20 @@ def promote_pending_if_due(db: Session, sub: "m.subscriptions", target: date) ->
     return True
 
 
+def apply_due_changes(db: Session, today: date) -> int:
+    """Applies every change whose day has come, so the plan shows its new quantity
+    even when nobody has opened that day's deliveries yet. Commits."""
+    subs = db.scalars(
+        select(m.subscriptions)
+        .where(m.subscriptions.change_effective_date <= today, m.subscriptions.status != "cancelled")
+        .with_for_update(skip_locked=True)
+    ).all()
+    for sub in subs:
+        promote_pending_if_due(db, sub, today)
+    db.commit()
+    return len(subs)
+
+
 def skip_vacation_days(db: Session, sub: "m.subscriptions", target: date) -> date | None:
     """A vacation suppresses delivery for its date range without touching the subscription's
     own pause state, so once it ends deliveries must resume exactly where they left off —

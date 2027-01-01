@@ -5,25 +5,46 @@ import 'package:injectable/injectable.dart';
 /// "0.5", "1", "1.5" — whole numbers without a decimal point.
 String formatQuantity(num quantity) => quantity == quantity.roundToDouble() ? quantity.toInt().toString() : quantity.toString();
 
-/// The next delivery whose quantity can be changed for that day alone.
-class OneDayDelivery {
-  /// "yyyy-MM-dd", sent back as it came.
-  final String date;
+/// A stretch of days with its own quantity; dates are "yyyy-MM-dd", as the server sends them.
+class DaysQuantity {
+  final String from;
+  final String to;
   final double quantity;
+
+  const DaysQuantity({required this.from, required this.to, required this.quantity});
+
+  factory DaysQuantity.fromJson(Map<String, dynamic> json) =>
+      DaysQuantity(from: json['from'].toString(), to: json['to'].toString(), quantity: (json['quantity'] as num).toDouble());
+}
+
+/// What is needed to change the quantity for some days only.
+class DayChanges {
+  /// The next delivery that can still be changed, and the last day that can be chosen.
+  final String earliest;
+  final String latest;
+  final double nextQuantity;
   final double planQuantity;
 
   /// How many packets make one unit: a 1 L made of two 500 ml packets can be halved.
   final int packets;
+  final List<DaysQuantity> changes;
 
-  const OneDayDelivery({required this.date, required this.quantity, required this.planQuantity, required this.packets});
+  const DayChanges({
+    required this.earliest,
+    required this.latest,
+    required this.nextQuantity,
+    required this.planQuantity,
+    required this.packets,
+    this.changes = const [],
+  });
 
-  bool get isChanged => quantity != planQuantity;
-
-  factory OneDayDelivery.fromJson(Map<String, dynamic> json) => OneDayDelivery(
-        date: json['date'].toString(),
-        quantity: (json['quantity'] as num).toDouble(),
+  factory DayChanges.fromJson(Map<String, dynamic> json) => DayChanges(
+        earliest: json['earliest'].toString(),
+        latest: json['latest'].toString(),
+        nextQuantity: (json['nextQuantity'] as num).toDouble(),
         planQuantity: (json['planQuantity'] as num).toDouble(),
         packets: (json['packets'] as num?)?.toInt() ?? 1,
+        changes: ((json['changes'] as List?) ?? const []).map((e) => DaysQuantity.fromJson(e as Map<String, dynamic>)).toList(),
       );
 }
 
@@ -63,7 +84,7 @@ class SubscriptionModel {
   final DateTime? changeEffectiveDate;
 
   /// Null when single days can't be changed (a prepaid plan, or no delivery soon).
-  final OneDayDelivery? oneDay;
+  final DayChanges? dayChanges;
 
   SubscriptionModel({
     required this.id,
@@ -83,7 +104,7 @@ class SubscriptionModel {
     this.hasPendingChange = false,
     this.pendingQuantity,
     this.changeEffectiveDate,
-    this.oneDay,
+    this.dayChanges,
   }) : frequencyLabel = frequencyLabel ?? frequency;
 
   bool get isActive => status.toLowerCase() == 'active';
@@ -108,7 +129,8 @@ class SubscriptionModel {
         hasPendingChange: json['hasPendingChange'] == true,
         pendingQuantity: (json['pendingQuantity'] as num?)?.toInt(),
         changeEffectiveDate: DateTime.tryParse(json['changeEffectiveDate']?.toString() ?? ''),
-        oneDay: json['oneDay'] is Map<String, dynamic> ? OneDayDelivery.fromJson(json['oneDay'] as Map<String, dynamic>) : null,
+        dayChanges:
+            json['dayChanges'] is Map<String, dynamic> ? DayChanges.fromJson(json['dayChanges'] as Map<String, dynamic>) : null,
       );
 }
 
@@ -380,9 +402,13 @@ class SubscriptionRepository {
     }
   }
 
-  /// Changes the delivery on `date` only. Returns null on success, or an error message.
-  Future<String?> changeOneDay(String id, String date, double quantity) =>
-      _action('${ApiEndpoints.subscriptions}/$id/day-quantity', {'date': date, 'quantity': quantity}, 'Unable to change the quantity');
+  /// Changes the deliveries from `from` to `to` only; the plan's own quantity takes a
+  /// change back. Returns null on success, or an error message.
+  Future<String?> changeDays(String id, String from, String to, double quantity) => _action(
+        '${ApiEndpoints.subscriptions}/$id/day-quantity',
+        {'from': from, 'to': to, 'quantity': quantity},
+        'Unable to change the quantity',
+      );
 
   /// Returns null on success, or an error message.
   Future<String?> pause(String id, {String? pausedFrom, String? pausedUntil}) =>

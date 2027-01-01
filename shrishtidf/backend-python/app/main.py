@@ -42,7 +42,7 @@ from .routers.admin import (
     wallet,
 )
 from .routers.admin.common import AuthUser as AdminAuth
-from .services.subscription_lifecycle import resume_ended_pauses
+from .services.subscription_lifecycle import apply_due_changes, resume_ended_pauses
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("app")
@@ -52,17 +52,21 @@ logger = logging.getLogger("app")
 NEW_TABLES = [subscription_day_quantities.__table__]
 
 
-def _resume_loop(stop: threading.Event) -> None:
-    """Every few minutes: pauses whose last day has passed become active again.
-    Deliveries already follow the pause dates; this keeps the status right too."""
+def _upkeep_loop(stop: threading.Event) -> None:
+    """Every few minutes: pauses whose last day has passed become active again, and
+    requested changes whose day has come are applied. Deliveries already follow
+    those dates; this keeps what customers and admin see right too."""
     while True:
         try:
             with SessionLocal() as db:
                 resumed = resume_ended_pauses(db, india_today())
+                changed = apply_due_changes(db, india_today())
             if resumed:
                 logger.info("Resumed %d subscription(s) whose pause ended", resumed)
+            if changed:
+                logger.info("Applied %d subscription change(s) due today", changed)
         except Exception:
-            logger.exception("Could not resume ended pauses")
+            logger.exception("Could not resume pauses or apply changes")
         if stop.wait(5 * 60):
             return
 
@@ -71,7 +75,7 @@ def _resume_loop(stop: threading.Event) -> None:
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine, tables=NEW_TABLES)
     stop = threading.Event()
-    threading.Thread(target=_resume_loop, args=(stop,), daemon=True).start()
+    threading.Thread(target=_upkeep_loop, args=(stop,), daemon=True).start()
     yield
     stop.set()
 
