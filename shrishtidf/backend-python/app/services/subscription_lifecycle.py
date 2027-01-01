@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import models as m
@@ -150,6 +150,7 @@ def resume_ended_pauses(db: Session, today: date) -> int:
     ).all()
     for sub in subs:
         end_pause(sub, sub.paused_until + timedelta(days=1), today)
+        db.execute(delete(m.payment_holds).where(m.payment_holds.subscription_id == sub.id))
     db.commit()
     return len(subs)
 

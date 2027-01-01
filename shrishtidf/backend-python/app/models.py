@@ -308,6 +308,13 @@ class subscription_day_quantities(Base):
     updated_at = Column(Ts())
 
 
+class payment_holds(Base):
+    """Plans the admin paused because the customer hadn't paid, so that only those are started again."""
+    __tablename__ = "payment_holds"
+    subscription_id = Column(Uuid(), ForeignKey("subscriptions.id", ondelete="CASCADE"), primary_key=True)
+    created_at = Column(Ts())
+
+
 class delivery_slots(Base):
     __tablename__ = "delivery_slots"
     id = Column(Uuid(), primary_key=True)

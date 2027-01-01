@@ -7,9 +7,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from ... import models as m
-from ...core.dates import format_date_only, local_today, parse_date_only
+from ...core.dates import format_date_only, india_today, local_today, parse_date_only
 from ...core.deps import DB, Body
 from ...core.http import fail, guard, js_number, ok, query, respond, truthy
+from ...services import postpaid
+from ...services.activity_log import log_activity
+from ...services.cutoff import get_earliest_effective_date
 from .common import csv_response, paginate, perm, total_pages
 
 router = APIRouter()
@@ -294,7 +297,8 @@ def _low_balance_query(request: Request):
     stmt = (
         select(C)
         .join(W, W.customer_id == C.id)
-        .where(W.balance > 0, W.balance < threshold)
+        # Below zero counts as low too; an empty wallet mostly means it was never used.
+        .where(W.balance != 0, W.balance < threshold)
         .options(selectinload(C.customer_wallets))
     )
     if query(request, "customerId"):
@@ -325,6 +329,65 @@ def low_balance(request: Request, db: DB, user: dict = perm("low_wallet_balance_
         for c in rows
     ]
     return ok({"rows": mapped, "total": total, "page": page, "pageSize": page_size, "totalPages": total_pages(total, page_size)})
+
+
+# ---- postpaid dues -------------------------------------------------------------
+
+@router.get("/wallet/postpaid-dues")
+@guard("Server Error")
+def postpaid_dues(db: DB, user: dict = perm("low_wallet_balance_report", "view")):
+    return ok({"limit": postpaid.get_limit(db), "rows": postpaid.dues(db, india_today())})
+
+
+@router.patch("/wallet/postpaid-limit")
+@guard("Server Error")
+def postpaid_limit(body: Body, db: DB, user: dict = perm("low_wallet_balance_report", "update")):
+    limit = js_number(body.get("limit"))
+    if not (1 <= limit <= postpaid.MAX_LIMIT) or limit != int(limit):
+        return fail(422, f"The limit must be a whole amount from ₹1 to ₹{postpaid.MAX_LIMIT:,}")
+    postpaid.set_limit(db, int(limit))
+    db.commit()
+    return ok({"limit": int(limit)})
+
+
+@router.post("/wallet/postpaid-dues/{customer_id}/stop")
+@guard("Server Error")
+def postpaid_stop(customer_id: str, db: DB, user: dict = perm("subscriptions", "update")):
+    return _switch_deliveries(db, customer_id, stop=True)
+
+
+@router.post("/wallet/postpaid-dues/{customer_id}/start")
+@guard("Server Error")
+def postpaid_start(customer_id: str, db: DB, user: dict = perm("subscriptions", "update")):
+    return _switch_deliveries(db, customer_id, stop=False)
+
+
+def _switch_deliveries(db, customer_id: str, stop: bool):
+    customer = db.get(C, customer_id)
+    if customer is None:
+        return fail(404, "Customer not found")
+    _, first_day = get_earliest_effective_date(db)
+    if stop:
+        plans = postpaid.stop_for_payment(db, customer, first_day)
+    else:
+        plans = postpaid.start_after_payment(db, customer, first_day, india_today())
+    if not plans:
+        return fail(422, "There is no running postpaid plan to stop" if stop else "These deliveries are not stopped")
+    db.commit()
+    word = "stopped for pending payment" if stop else "started again"
+    for sub in plans:
+        log_activity(
+            db,
+            type="subscription",
+            subtype="pause" if stop else "resume",
+            title="Deliveries Stopped (Payment)" if stop else "Deliveries Started Again",
+            message=f"Admin: deliveries {word}, from {format_date_only(first_day)}.",
+            customer_id=customer_id,
+            subscription_id=sub.id,
+            effective_date=first_day,
+            actor="admin",
+        )
+    return ok({"plans": len(plans), "effectiveFrom": format_date_only(first_day)})
 
 
 def _summary(request: Request, db) -> dict:

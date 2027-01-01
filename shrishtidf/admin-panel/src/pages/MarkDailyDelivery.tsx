@@ -143,7 +143,7 @@ export default function MarkDailyDelivery() {
 
       <Card>
         <CardHeader><CardTitle className="text-lg">Filters</CardTitle></CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5 items-end border-t border-gray-100 pt-4">
+        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 items-end border-t border-gray-100 pt-4">
           <Field label="Date">
             <Input type="date" value={filters.date} onChange={(e) => setFilters((f) => ({ ...f, date: e.target.value }))} />
           </Field>
@@ -163,7 +163,7 @@ export default function MarkDailyDelivery() {
             <Input value={filters.city} onChange={(e) => setFilters((f) => ({ ...f, city: e.target.value }))} />
           </Field>
           <div className="flex items-center gap-4">
-            <Select aria-label="Show" value={show} onChange={(e) => setShow(e.target.value)}>
+            <Select aria-label="Show" className="min-w-36" value={show} onChange={(e) => setShow(e.target.value)}>
               <option value="all">All deliveries</option>
               <option value="unmarked">Not marked yet</option>
               <option value="marked">Marked</option>

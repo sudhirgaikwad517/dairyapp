@@ -29,6 +29,7 @@ import { Button } from '../components/ui/Button';
 import { useAuth } from '../context/AuthContext';
 import { getModuleKeyForPath } from '../lib/permissions';
 import AccessDenied from '../components/AccessDenied';
+import BrandArcs from '../components/BrandArcs';
 import ChangePasswordModal from '../components/ChangePasswordModal';
 
 type NavLeaf = { name: string; path: string; icon: React.ComponentType<{ size?: number; className?: string }> };
@@ -220,27 +221,40 @@ export default function AdminLayout() {
     return <div className="h-screen flex items-center justify-center text-gray-400">Loading...</div>;
   }
 
+  // The menu entry of the open page: the longest path that matches.
+  const current = navItems
+    .flatMap((item) => (item.type === 'group' ? item.items.map((i) => ({ ...i, group: item.name })) : [{ name: item.name, path: item.path, group: '' }]))
+    .filter((i) => location.pathname === i.path || location.pathname.startsWith(`${i.path}/`))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+
   const toggleGroup = (name: string) => setOpenGroups((g) => ({ ...g, [name]: !g[name] }));
 
   return (
-    <div className="h-screen bg-gray-50 text-gray-900 flex overflow-hidden selection:bg-blue-200">
+    <div className="h-screen bg-blue-50 text-gray-900 flex overflow-hidden selection:bg-blue-200">
       {/* Sidebar */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static flex flex-col",
+          "fixed inset-y-0 left-0 z-50 w-68 bg-blue-950 text-blue-100 overflow-hidden transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static flex flex-col",
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
-        <div className="h-16 flex items-center justify-between px-6 border-b border-gray-200">
-          <span className="text-xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-            Shrishti Admin
+        <BrandArcs className="absolute bottom-0 left-0 w-full h-52 text-white/[0.035] pointer-events-none" />
+        <div className="h-20 shrink-0 flex items-center justify-between px-5 relative">
+          <span className="flex items-center gap-3">
+            <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center">
+              <img src={`${import.meta.env.BASE_URL}mark-white.png`} alt="" className="w-7 h-7" />
+            </span>
+            <span>
+              <span className="block text-lg font-extrabold leading-tight tracking-tight text-white">Shrishti</span>
+              <span className="block text-xs text-blue-300">Dairy Farm Admin</span>
+            </span>
           </span>
-          <button className="lg:hidden text-gray-400 hover:text-gray-900" onClick={() => setSidebarOpen(false)}>
+          <button aria-label="Close menu" className="lg:hidden text-blue-300 hover:text-white" onClick={() => setSidebarOpen(false)}>
             <X size={20} />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1 scrollbar-hide">
+        <nav className="sidebar relative flex-1 overflow-y-auto pb-6 px-3 space-y-0.5">
           {visibleNavItems.map((item) => {
             if (item.type === 'group') {
               const active = isGroupActive(item);
@@ -250,24 +264,24 @@ export default function AdminLayout() {
                   <button
                     onClick={() => toggleGroup(item.name)}
                     className={cn(
-                      "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 group relative",
-                      active ? "text-blue-600" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                      "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 group relative",
+                      active ? "text-white" : "text-blue-200 hover:bg-white/5 hover:text-white"
                     )}
                   >
-                    <item.icon size={18} className={cn("transition-colors", active ? "text-blue-600" : "text-gray-400 group-hover:text-gray-600")} />
+                    <item.icon size={18} className={cn("transition-colors", active ? "text-gold-400" : "text-blue-400 group-hover:text-blue-200")} />
                     <span className="flex-1 text-left">{item.name}</span>
-                    <ChevronDown size={16} className={cn("transition-transform", open ? "rotate-180" : "", active ? "text-blue-600" : "text-gray-400")} />
+                    <ChevronDown size={16} className={cn("transition-transform", open ? "rotate-180" : "", "text-blue-400")} />
                   </button>
                   {open && (
-                    <div className="ml-6 mt-1 space-y-1 border-l border-gray-200 pl-3">
+                    <div className="ml-5 my-1 space-y-0.5 border-l border-white/10 pl-3">
                       {item.items.map((sub) => (
                         <NavLink
                           key={sub.name}
                           to={sub.path}
                           end
                           className={({ isActive }) => cn(
-                            "block px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-                            isActive ? "bg-blue-50 text-blue-600" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                            "block px-3 py-2 rounded-lg text-[13px] leading-snug font-medium transition-colors",
+                            isActive ? "bg-blue-600 text-white" : "text-blue-200 hover:bg-white/5 hover:text-white"
                           )}
                         >
                           {sub.name}
@@ -284,18 +298,18 @@ export default function AdminLayout() {
                 key={item.name}
                 to={item.path}
                 className={({ isActive }) => cn(
-                  "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 group relative",
+                  "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 group relative",
                   isActive
-                    ? "bg-blue-50 text-blue-600"
-                    : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                    ? "bg-blue-600 text-white"
+                    : "text-blue-200 hover:bg-white/5 hover:text-white"
                 )}
               >
                 {({ isActive }) => (
                   <>
-                    <item.icon size={18} className={cn("transition-colors", isActive ? "text-blue-600" : "text-gray-400 group-hover:text-gray-600")} />
+                    <item.icon size={18} className={cn("transition-colors", isActive ? "text-gold-400" : "text-blue-400 group-hover:text-blue-200")} />
                     {item.name}
                     {isActive && (
-                      <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-blue-600 rounded-r-full" />
+                      <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-gold-400 rounded-r-full" />
                     )}
                   </>
                 )}
@@ -308,27 +322,34 @@ export default function AdminLayout() {
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         {/* Header */}
-        <header className="h-16 flex items-center justify-between px-4 sm:px-6 lg:px-8 bg-white border-b border-gray-200 z-10 sticky top-0">
-          <div className="flex items-center gap-4">
+        <header className="h-16 flex items-center justify-between px-4 sm:px-6 lg:px-8 bg-white/80 backdrop-blur border-b border-gray-200/70 z-20 sticky top-0">
+          <div className="flex items-center gap-4 min-w-0">
             <button
+              aria-label="Open menu"
               className="lg:hidden text-gray-400 hover:text-gray-900"
               onClick={() => setSidebarOpen(true)}
             >
               <Menu size={20} />
             </button>
+            {current && (
+              <p className="text-sm text-gray-500 truncate">
+                {current.group && current.group !== current.name && <span className="hidden sm:inline">{current.group}<span className="mx-2 text-gray-300">/</span></span>}
+                <span className="font-semibold text-gray-900">{current.name}</span>
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-4">
             <Button variant="ghost" size="icon" className="relative rounded-full text-gray-400 hover:text-gray-900">
               <BellRing size={18} />
-              <span className="absolute top-2 right-2 w-2 h-2 bg-blue-500 rounded-full animate-pulse" />
+              <span className="absolute top-2 right-2 w-2 h-2 bg-gold-400 rounded-full" />
             </Button>
             <div className="relative">
               <button
                 onClick={() => setProfileMenuOpen((o) => !o)}
                 className="flex items-center gap-2 rounded-full hover:bg-gray-50 pl-1 pr-2 py-1 transition-colors"
               >
-                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-500 to-purple-500 p-0.5 shrink-0">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-500 to-blue-800 p-0.5 shrink-0">
                   <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-xs font-bold text-blue-600">
                     {(user?.name || 'AD').split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()}
                   </div>
@@ -368,7 +389,7 @@ export default function AdminLayout() {
         </header>
 
         {/* Page Content */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden z-10 p-4 sm:p-6 lg:p-8">
+        <div className="page flex-1 overflow-y-auto overflow-x-hidden z-10 p-4 sm:p-6 lg:p-8">
           {pageAllowed ? <Outlet /> : <AccessDenied />}
         </div>
       </main>

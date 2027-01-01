@@ -1,11 +1,85 @@
 @import "tailwindcss";
 
+/* The whole panel is styled from here: every page uses these colour names, so
+   "blue" is the blue of the Shrishti logo and "gray" is tinted towards it. */
 @theme {
-  --color-primary: #3b82f6;
+  --font-sans: "Manrope", "Segoe UI", system-ui, sans-serif;
+
+  --color-blue-50: #eff4fc;
+  --color-blue-100: #dde8f8;
+  --color-blue-200: #bfd3f0;
+  --color-blue-300: #92b3e2;
+  --color-blue-400: #5f8dd0;
+  --color-blue-500: #3b6cb8;
+  --color-blue-600: #2b59a2;
+  --color-blue-700: #204782;
+  --color-blue-800: #1a3d72;
+  --color-blue-900: #152f5c;
+  --color-blue-950: #0e2145;
+
+  --color-gray-50: #f6f9fd;
+  --color-gray-100: #ebf0f8;
+  --color-gray-200: #dce4ef;
+  --color-gray-300: #c2cede;
+  --color-gray-400: #8a9ab1;
+  --color-gray-500: #5b6c86;
+  --color-gray-600: #44546c;
+  --color-gray-700: #314058;
+  --color-gray-800: #202f48;
+  --color-gray-900: #12203a;
+
+  --color-red-600: #c8373a;
+  --color-red-700: #a62a2e;
+
+  /* Ghee gold, only for where you are and what needs a look. */
+  --color-gold-100: #fbefd5;
+  --color-gold-400: #ecb64f;
+  --color-gold-600: #a86f0c;
+
+  --color-primary: var(--color-blue-600);
   --color-secondary: #10b981;
+
+  --shadow-sm: 0 1px 2px rgb(18 32 58 / 0.05), 0 4px 16px -6px rgb(18 32 58 / 0.08);
+  --shadow-lg: 0 4px 10px rgb(18 32 58 / 0.06), 0 24px 48px -16px rgb(18 32 58 / 0.24);
 }
 
-body {
-  background-color: #f9fafb;
-  color: #111827;
+@layer base {
+  body {
+    background-color: var(--color-blue-50);
+    color: var(--color-gray-900);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled), select, [role="button"] { cursor: pointer; }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--color-blue-600); }
+  :focus-visible { outline: 2px solid var(--color-blue-400); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--color-gray-300) transparent; }
 }
+
+/* Page titles share one shape in all pages: an icon followed by the name. */
+.page h2.text-3xl {
+  font-size: 1.625rem;
+  line-height: 2.125rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  gap: 0.75rem;
+}
+.page h2.text-3xl > svg {
+  width: 2.75rem;
+  height: 2.75rem;
+  flex-shrink: 0;
+  padding: 0.625rem;
+  border-radius: 0.875rem;
+  color: #fff;
+  background: linear-gradient(145deg, var(--color-blue-500), var(--color-blue-800));
+}
+@media (max-width: 640px) {
+  .page h2.text-3xl { font-size: 1.375rem; line-height: 1.75rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .page > * { animation: page-in 0.22s ease-out; }
+}
+@keyframes page-in {
+  from { opacity: 0; }
+}
+.sidebar { scrollbar-color: rgb(255 255 255 / 0.2) transparent; }

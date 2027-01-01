@@ -51,6 +51,7 @@ from ..services.subscription_lifecycle import (
     start_pause,
     serialize_day_wise_days,
 )
+from ..services.postpaid import STOPPED_MESSAGE, is_held
 from ..services.subscription_change import extra_cost, pending_charge, refund_pending_charge, whole_quantity
 from ..services.subscription_pricing import QuoteFailure, compute_subscription_quote
 from ..services.city_pricing import DEFAULT_CITY, clean_city, customer_city, priced_variant
@@ -203,6 +204,8 @@ def subscriptions_store(request: Request, body: Body, db: DB):
     q = compute_subscription_quote(db, customer.id, body)
     if isinstance(q, QuoteFailure):
         return _quote_failure(q)
+    if not q.is_prepaid and is_held(db, customer.id):
+        return fail(422, STOPPED_MESSAGE, "PAYMENT_DUE")
 
     payment_method = body.get("paymentMethod")
     razorpay_order_id = body.get("razorpayOrderId")
@@ -484,6 +487,8 @@ def subscriptions_pause(id: str, request: Request, body: Body, db: DB):
     until_date = js_date_to_date(body.get("pausedUntil")) if truthy(body.get("pausedUntil")) else None
 
     sub = _own_subscription(db, id, customer.id)
+    if is_held(db, customer.id, sub.id):
+        return fail(422, STOPPED_MESSAGE, "PAYMENT_DUE")
     problem = start_pause(sub, effective_from, until_date)
     if problem:
         return fail(422, problem)
@@ -511,6 +516,8 @@ def subscriptions_resume(id: str, request: Request, db: DB):
     sub = _own_subscription(db, id, customer.id)
     if sub.status != "paused":
         return fail(422, "Only a paused subscription can be resumed.", "NOT_PAUSED")
+    if is_held(db, customer.id, sub.id):
+        return fail(422, STOPPED_MESSAGE, "PAYMENT_DUE")
     end_pause(sub, get_earliest_effective_date(db)[1], india_today())
     db.commit()
 

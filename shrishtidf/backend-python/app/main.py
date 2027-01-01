@@ -18,7 +18,7 @@ from .config import CORS_ORIGINS, IS_PRODUCTION, PORT, UPLOADS_DIR
 from .core.dates import india_today
 from .core.http import Abort, respond
 from .db import Base, SessionLocal, engine
-from .models import subscription_day_quantities
+from .models import payment_holds, subscription_day_quantities
 from .routers import account, catalog, customer_auth, delivery, shop
 from .routers.admin import (
     access_control,
@@ -49,7 +49,7 @@ logger = logging.getLogger("app")
 
 
 # Tables added after the original schema; made at startup if the database lacks them.
-NEW_TABLES = [subscription_day_quantities.__table__]
+NEW_TABLES = [subscription_day_quantities.__table__, payment_holds.__table__]
 
 
 def _upkeep_loop(stop: threading.Event) -> None:

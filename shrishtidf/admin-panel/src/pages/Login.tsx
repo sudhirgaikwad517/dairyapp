@@ -6,6 +6,7 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Lock, Mail, User, ShieldCheck, Users } from 'lucide-react';
 import { cn } from '../lib/utils';
+import BrandArcs from '../components/BrandArcs';
 
 type LoginMode = 'admin' | 'staff';
 
@@ -43,18 +44,22 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 relative overflow-hidden">
-      {/* Soft background accents */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-blue-200/40 rounded-full blur-[120px]" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-200/40 rounded-full blur-[120px]" />
+    <div className="min-h-screen grid lg:grid-cols-2 bg-blue-50">
+      <div className="hidden lg:flex relative overflow-hidden bg-gradient-to-br from-blue-800 to-blue-950 text-white p-14 items-center">
+        <BrandArcs className="absolute bottom-0 left-0 w-full h-2/3 text-white/[0.06]" />
+        <div className="relative max-w-md">
+          <img src={`${import.meta.env.BASE_URL}mark-white.png`} alt="" className="w-20 h-20" />
+          <p className="mt-8 text-5xl font-extrabold leading-[1.1] tracking-tight">Every morning’s milk, in one place.</p>
+          <p className="mt-5 text-lg text-blue-200">Customers, deliveries, wallets and reports for Shrishti Dairy Farm.</p>
+        </div>
+      </div>
 
-      <Card className="w-full max-w-md relative z-10 border-gray-200 bg-white shadow-lg">
+      <div className="flex items-center justify-center p-4 sm:p-8">
+      <Card className="w-full max-w-md shadow-lg">
         <form onSubmit={handleLogin}>
           <CardHeader className="space-y-3 text-center">
-            <div className="mx-auto w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center mb-2 border border-blue-100">
-              <Lock className="w-6 h-6 text-blue-600" />
-            </div>
-            <CardTitle className="text-3xl font-bold tracking-tight text-gray-900">Admin Portal</CardTitle>
+            <img src={`${import.meta.env.BASE_URL}logo.png`} alt="Shrishti Dairy Farm" className="mx-auto w-24 mb-2" />
+            <CardTitle className="text-2xl font-extrabold tracking-tight text-gray-900">Admin Portal</CardTitle>
             <CardDescription className="text-gray-500">
               Sign in to manage Shrishti Dairy operations
             </CardDescription>
@@ -135,7 +140,7 @@ export default function Login() {
           <CardFooter className="pt-4 pb-6">
             <Button
               type="submit"
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white transition-all"
+              className="w-full h-11"
               disabled={isLoading}
             >
               {isLoading ? 'Authenticating...' : 'Sign In'}
@@ -143,6 +148,7 @@ export default function Login() {
           </CardFooter>
         </form>
       </Card>
+      </div>
     </div>
   );
 }

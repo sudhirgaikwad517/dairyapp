@@ -29,6 +29,7 @@ from ...services.subscription_lifecycle import (
     serialize_day_wise_days,
     start_pause,
 )
+from ...services.postpaid import release_hold
 from ...services.subscription_change import extra_cost, refund_pending_charge, whole_quantity
 from .common import csv_response, paginate, perm, total_pages
 
@@ -584,6 +585,7 @@ def resume(id: str, db: DB, user: dict = perm("subscriptions", "update")):
     if sub.status not in ("paused", "inactive"):
         return fail(422, "Only a subscription on hold or inactive can be resumed. For a cancelled one, create a new subscription.")
     end_pause(sub, get_earliest_effective_date(db)[1], india_today())
+    release_hold(db, sub.id)
     sub.inactivated_at = None
     db.commit()
 

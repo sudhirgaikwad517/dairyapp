@@ -6,6 +6,7 @@ import { Input } from '../../components/ui/Input';
 import { AlertTriangle, Search, RotateCcw, Download } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
+import PostpaidDues from '../../components/PostpaidDues';
 import CustomerPicker from '../../components/CustomerPicker';
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -65,12 +66,14 @@ export default function LowWalletBalanceReport() {
           <h2 className="text-3xl font-bold tracking-tight text-gray-900 flex items-center gap-2">
             <AlertTriangle className="text-amber-500" /> Low Wallet Balance Report
           </h2>
-          <p className="text-gray-500 mt-1">Customers with a positive wallet balance below a threshold — good candidates for a top-up reminder.</p>
+          <p className="text-gray-500 mt-1">Customers whose wallet is below an amount, including those in minus. Empty (₹0) wallets are left out.</p>
         </div>
         <Button variant="outline" onClick={handleExport} disabled={exporting} className="gap-2">
           <Download size={16} /> {exporting ? 'Exporting...' : 'Export to Excel'}
         </Button>
       </div>
+
+      <PostpaidDues />
 
       <Card>
         <CardHeader><CardTitle className="text-lg">Filters</CardTitle></CardHeader>
@@ -120,7 +123,7 @@ export default function LowWalletBalanceReport() {
                   <TableCell className="font-medium text-gray-900">{r.name}</TableCell>
                   <TableCell className="text-gray-800">{r.mobile}</TableCell>
                   <TableCell className="text-gray-700">{r.email || '—'}</TableCell>
-                  <TableCell className="text-right font-medium text-amber-600">₹{r.walletAmount}</TableCell>
+                  <TableCell className={`text-right font-bold ${r.walletAmount < 0 ? 'text-red-600' : 'text-gold-600'}`}>{r.walletAmount < 0 ? '−' : ''}₹{Math.abs(r.walletAmount).toLocaleString('en-IN')}</TableCell>
                 </TableRow>
               ))}
               {rows.length === 0 && !isLoading && (
