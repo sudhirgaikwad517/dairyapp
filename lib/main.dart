@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dairy_app/ui/login/login_screen.dart';
 import 'package:dairy_app/ui/splash/splash_screen.dart';
+import 'package:dairy_app/ui/update/update_prompt.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -41,10 +42,14 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> {
   StreamSubscription<void>? _sessionExpiredSubscription;
   bool _redirecting = false;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () => UpdatePrompt.instance.onResume(appNavigatorKey.currentState),
+    );
     // If the backend ever rejects our session (expired, or the session was
     // wiped server-side), drop the customer back on the login screen once
     // rather than letting every screen fail with "not logged in".
@@ -71,6 +76,7 @@ class _MyAppState extends State<MyApp> {
   @override
   void dispose() {
     _sessionExpiredSubscription?.cancel();
+    _lifecycle.dispose();
     super.dispose();
   }
 

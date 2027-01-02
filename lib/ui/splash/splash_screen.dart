@@ -6,6 +6,7 @@ import 'package:dairy_app/framework/repository/app_assets/app_assets_repository.
 import 'package:dairy_app/ui/base/base_screen.dart';
 import 'package:dairy_app/ui/login/login_screen.dart';
 import 'package:dairy_app/ui/registration/registration_screen.dart';
+import 'package:dairy_app/ui/update/update_prompt.dart';
 import 'package:dairy_app/ui/utils/theme/assets.gen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -164,13 +165,14 @@ class _SplashScreenConsumerState extends ConsumerState<SplashScreen> with Ticker
       SessionStatus.loggedOut || SessionStatus.unknown => const LoginScreen(),
     };
 
-    Navigator.pushReplacement(
-      context,
+    final navigator = Navigator.of(context);
+    navigator.pushReplacement(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 450),
         pageBuilder: (_, __, ___) => next,
         transitionsBuilder: (_, animation, __, child) => FadeTransition(opacity: animation, child: child),
       ),
     );
+    UpdatePrompt.instance.onStart(navigator);
   }
 }
